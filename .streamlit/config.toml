@@ -1,0 +1,24 @@
+[theme]
+base = "light"
+primaryColor = "#E5456E"
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F7F8FA"
+textColor = "#191F28"
+linkColor = "#E5456E"
+borderColor = "#E5E8EB"
+baseRadius = "0.75rem"
+buttonRadius = "0.65rem"
+font = "Pretendard Variable, Pretendard, -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', 'Noto Sans KR', sans-serif"
+headingFontWeights = [800, 800, 700, 700, 700, 700]
+showWidgetBorder = true
+
+[client]
+toolbarMode = "minimal"
+showErrorDetails = "none"
+
+[server]
+maxUploadSize = 10
+runOnSave = false
+
+[browser]
+gatherUsageStats = false
