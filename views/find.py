@@ -125,7 +125,7 @@ def run_analysis(url: str, upload: bytes | None, memo: str) -> None:
         st.error("유튜브 링크를 입력해 주세요.")
         return
     if platform != "youtube":
-        st.info(f"{PLATFORMS[platform]['label']} 링크는 지원하지 않습니다.")
+        st.info(f"{PLATFORMS[platform]['label']}는 현재 준비중입니다.")
         return
     vid, short = parse_video_id(url)
     if not vid:
@@ -234,6 +234,13 @@ def landing() -> None:
                 f1, f2 = st.columns([1.15, 1], gap="medium")
                 up = f1.file_uploader("이미지 넣기", type=["png", "jpg", "jpeg", "webp"])
                 memo = f2.text_input("메모", placeholder="예: 빨간 가디건")
+
+        ptags = "".join(
+            f'<span class="con-ptag {"on" if p["status"] == "available" else ""}">'
+            f'{E(p["label"])}{"" if p["status"] == "available" else " 준비중"}</span>'
+            for p in PLATFORMS.values()
+        )
+        st.html(f'<div class="con-pbar">{ptags}</div>')
 
         pending = ss.pop("pending_url", None)
         if go and url.strip():

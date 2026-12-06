@@ -15,10 +15,10 @@ VIDEO_FIELDS = (
 )
 
 PLATFORMS = {
-    "youtube": {"label": "YouTube", "status": "available"},
+    "youtube": {"label": "YouTube Shorts / 영상", "status": "available"},
     "instagram": {"label": "Instagram Reels", "status": "planned"},
     "tiktok": {"label": "TikTok", "status": "planned"},
-    "upload": {"label": "직접 찍은 영상", "status": "planned"},
+    "upload": {"label": "개인 영상", "status": "planned"},
 }
 
 

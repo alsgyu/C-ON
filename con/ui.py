@@ -97,6 +97,28 @@ h1, h2, h3 { letter-spacing: -0.025em; }
   background: #FFFFFF;
 }
 
+/* 지원 플랫폼 태그 바 (모노톤 사각) */
+.con-pbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-top: .7rem;
+}
+.con-ptag {
+  font-size: .74rem;
+  font-weight: 600;
+  padding: .24rem .55rem;
+  border-radius: 2px;
+  border: 1px solid var(--con-line);
+  background: var(--con-soft);
+  color: var(--con-muted);
+}
+.con-ptag.on {
+  border-color: var(--con-ink);
+  background: var(--con-ink);
+  color: #FFFFFF;
+}
+
 /* 히어로 우측 에디토리얼 콜라주 */
 .con-collage {
   display: grid;
