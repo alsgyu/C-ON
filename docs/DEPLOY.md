@@ -9,10 +9,11 @@
 
 | 키 | 발급처 | 비용 |
 |---|---|---|
-| 네이버 쇼핑 검색 | [developers.naver.com/apps](https://developers.naver.com/apps) → 애플리케이션 등록 → 사용 API **검색** 선택 → 환경 추가 **WEB 설정**에 배포 주소 입력 → Client ID / Secret 확인 | 무료 (일 25,000회) |
-| Gemini (무료 대안) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → Create API key | 무료 등급 있음 |
+| Gemini (핵심 · 추천) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) → Create API key (쇼츠 영상 전체 화면·자막·음성 분석) | 무료 등급 있음 |
+| Serper Google 쇼핑 (핵심 · 추천) | [serper.dev](https://serper.dev) → 이메일·구글 로그인 → API Key 복사 (무신사·29CM·쿠팡·W컨셉 등 멀티 쇼핑몰 검색) | 무료 2,500회 (카드 불필요) |
+| YouTube Data API v3 (권장) | [console.cloud.google.com](https://console.cloud.google.com) → 새 프로젝트 → *YouTube Data API v3* 사용 설정 → API 키 (애플리케이션 제한: 없음, API 제한: YouTube Data API v3) | 무료 (일 10,000 단위, 분석 1회당 약 2단위) |
+| 네이버 쇼핑 검색 (선택 대안) | [developers.naver.com/apps](https://developers.naver.com/apps) → 애플리케이션 등록 → 사용 API **검색** → Client ID / Secret | 무료 (일 25,000회) |
 | Claude (선택) | [console.anthropic.com](https://console.anthropic.com) → API Keys | 사용량 과금 |
-| YouTube Data API v3 (권장) | [console.cloud.google.com](https://console.cloud.google.com) → 새 프로젝트 → API 및 서비스 → 라이브러리에서 *YouTube Data API v3* 사용 설정 → 사용자 인증 정보 → API 키 | 무료 (일 10,000 단위, 분석 1회당 약 2단위) |
 
 > 클라우드 서버 IP 는 YouTube 가 자동 수집(yt-dlp)을 막는 경우가 있어, 배포 환경에서는 `YOUTUBE_API_KEY` 를 넣는 것을 권장합니다. 키가 없으면 제목·썸네일만 받는 oEmbed 로 대체되고, 화면에 그 사실이 안내됩니다.
 

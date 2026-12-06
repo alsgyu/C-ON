@@ -6,7 +6,7 @@ import time
 
 import streamlit as st
 
-from con import imaging, origin, services, state, ui, verify
+from con import imaging, origin, rank, services, state, ui, verify
 from con.lexicon import category_group
 from con.search import links as shortcut_links
 from con.sources import PLATFORMS, detect_platform
@@ -20,7 +20,7 @@ EXAMPLES = [
     ("남성 가디건 코디 Shorts", "https://www.youtube.com/shorts/Gx4xZ8arB_o"),
     ("립 틴트 추천 TOP5", "https://www.youtube.com/watch?v=qmWAIDv9__8"),
 ]
-SORTS = ["일치도순", "낮은 가격순"]
+SORT_SCORE, SORT_IMAGE, SORT_PRICE = "일치도순", "이미지 유사도순", "낮은 가격순"
 
 
 # =====================================================================  처리
@@ -42,10 +42,17 @@ def _top3(res: dict) -> list[dict]:
     ]
 
 
+def _vision_item(a: dict, clue: dict) -> dict | None:
+    """단서와 연결된 장면 속 아이템 (영역 이미지·임베딩)."""
+    ref = clue.get("vision_ref")
+    return next((it for it in a.get("vision") or [] if it["id"] == ref), None) if ref else None
+
+
 def _search(a: dict, sel: int, query: str) -> None:
     clue = a["clues"]["products"][sel]
     t0 = time.perf_counter()
-    res = services.search(clue, query)
+    item = _vision_item(a, clue)
+    res = services.search(clue, query, item["emb"] if item else None)
     a.update(sel=sel, query=query, search=res)
     a["timings"]["search"] = int((time.perf_counter() - t0) * 1000)
     state.update_history(
@@ -55,11 +62,40 @@ def _search(a: dict, sel: int, query: str) -> None:
     a["searches"] = a.get("searches", 0) + 1
 
 
-def _extract(a: dict) -> None:
+def _extra_frames_for(a: dict) -> list[tuple[str, bytes]]:
+    """기본 자동 분석(대표 썸네일)일 때는 초반·중간·후반 프레임까지 함께 넘겨 영상 전반을 훑는다."""
+    if a["frame_key"] != "cover":
+        return []
+    frames = services.load_frames(a["video"])
+    return [(lb, d) for lb, d in frames if lb != "대표 썸네일"]
+
+
+def _detect(a: dict) -> None:
     image, label = _image_for(a)
     a["frame_label"] = label
     t0 = time.perf_counter()
-    a["clues"] = services.extract(a["video"], a["links"], a["memo"], image, label)
+    # 유튜브 쇼츠 썸네일·프레임은 가로 화면 가운데에 세로 영상이 들어 있어 가운데만 잘라 본다
+    is_short = a["video"]["is_short"] and a["frame_key"] != "upload"
+    if a["frame_key"] == "cover":
+        all_frames = services.load_frames(a["video"])
+        if len(all_frames) > 1:
+            a["vision"], a["vision_error"] = services.detect_items_multi(all_frames, is_short)
+            a["frame_label"] = f"대표 썸네일 외 {len(all_frames) - 1}장 자동 스캔"
+        else:
+            a["vision"], a["vision_error"] = services.detect_items(image, is_short)
+    else:
+        a["vision"], a["vision_error"] = services.detect_items(image, is_short)
+    a["timings"]["vision"] = int((time.perf_counter() - t0) * 1000)
+
+
+def _extract(a: dict) -> None:
+    image, label = _image_for(a)
+    if "vision" not in a or a.get("vision_frame") != (a["frame_key"], services.digest(image)):
+        _detect(a)
+        a["vision_frame"] = (a["frame_key"], services.digest(image))
+    extra = _extra_frames_for(a)
+    t0 = time.perf_counter()
+    a["clues"] = services.extract(a["video"], a["links"], a["memo"], image, a.get("frame_label") or label, a["vision"], extra)
     a["timings"]["extract"] = int((time.perf_counter() - t0) * 1000)
     a["capture_colors"] = (
         services.image_colors(services.digest(image), image, 0.6, False) if image else []
@@ -106,10 +142,25 @@ def run_analysis(url: str, upload: bytes | None, memo: str) -> None:
         a["timings"]["links"] = int((time.perf_counter() - t0) * 1000)
         st.write(f"　✓ 원본 링크 {len(a['links'])}개 검증")
 
-        st.write(f"③ {'AI가' if S.ai_engine != 'rules' else '규칙 엔진이'} 장면과 텍스트에서 제품 단서를 찾는 중")
+        st.write("③ 패션 이미지 모델이 영상 여러 장면에서 착용 아이템을 살펴보는 중")
+        image, _ = _image_for(a)
+        _detect(a)
+        a["vision_frame"] = (a["frame_key"], services.digest(image))
+        if a["vision"]:
+            st.write("　✓ " + ", ".join(f"{it['region']} {(it['colors'] or [''])[0]} {it['category']}" for it in a["vision"]))
+        else:
+            st.write(f"　· {a.get('vision_error') or '뚜렷한 패션 아이템을 찾지 못했어요'} — 텍스트 단서로 계속할게요")
+
+        if S.ai_engine == "gemini":
+            st.write("④ Gemini AI가 쇼츠 영상(장면·자막·음성)과 댓글에서 제품 단서를 정리하는 중")
+        elif S.ai_engine == "claude":
+            st.write("④ Claude AI가 여러 장면과 댓글에서 제품 단서를 정리하는 중")
+        else:
+            st.write("④ 규칙 엔진이 장면과 텍스트에서 제품 단서를 정리하는 중")
         _extract(a)
         n = len(a["clues"]["products"])
-        st.write(f"　✓ 제품 단서 {n}개")
+        mode_note = " · 영상 전체 시청" if a["clues"].get("watched_video") else ""
+        st.write(f"　✓ 제품 단서 {n}개{mode_note}")
 
         a["run_id"] = state.add_history(
             {
@@ -118,14 +169,18 @@ def run_analysis(url: str, upload: bytes | None, memo: str) -> None:
                 "engine": a["clues"]["engine"], "engine_label": a["clues"]["engine_label"],
                 "fallback": a["clues"].get("fallback_reason"),
                 "products": [p["label"] for p in a["clues"]["products"]],
+                "vision": [f"{(it['colors'] or [''])[0]} {it['category']}".strip() for it in a["vision"]],
                 "n_links": len(a["links"]), "timings": a["timings"],
             }
         )
         if n:
-            st.write("④ 판매처를 검색하고 검증하는 중")
+            st.write("⑤ 판매처를 찾고 검증하는 중")
             first = a["clues"]["products"][0]
             _search(a, 0, first["queries"][0])
-            st.write(f"　✓ 후보 {len(a['search']['candidates'])}개")
+            if a["search"].get("enabled"):
+                st.write(f"　✓ 후보 {len(a['search']['candidates'])}개")
+            else:
+                st.write("　✓ 쇼핑몰 검색 바로가기 준비")
         else:
             a["search"] = None
         state.update_history(a["run_id"], timings=a["timings"])
@@ -242,6 +297,15 @@ def _left_panel(a: dict) -> None:
             if image:
                 st.image(image, width="stretch")
             st.html(f'<div class="con-cap">{E(a["frame_label"])}</div>')
+            if a.get("vision"):
+                clue = a["clues"]["products"][a["sel"]] if a["clues"]["products"] else {}
+                st.html(
+                    '<div style="font-size:.8rem;font-weight:700;color:#6B7684;margin-top:.7rem">장면에서 인식한 아이템</div>'
+                    + ui.item_tiles(a["vision"], clue.get("vision_ref"))
+                    + f'<div class="con-cap" style="margin-top:.35rem">패션 이미지 모델({E(services.vision.MODEL_NAME)}) 추정 · 숫자는 영역 안 분류 확률</div>'
+                )
+            elif a.get("vision_error"):
+                st.caption(f":material/info: {a['vision_error']} 텍스트 단서로만 찾았어요.")
             if a.get("capture_colors"):
                 sw = "".join(ui.swatch(c["name"], c["rgb"]) for c in a["capture_colors"])
                 st.html(f'<div class="con-cap" style="margin-top:.35rem">장면 주요 색 {sw}</div>')
@@ -293,6 +357,7 @@ def _reanalyze_panel(a: dict) -> None:
                     a["run_id"], frame=a["frame_label"], uploaded=a["frame_key"] == "upload",
                     memo_used=bool(a["memo"]), engine=a["clues"]["engine"],
                     products=[p["label"] for p in a["clues"]["products"]], fallback=a["clues"].get("fallback_reason"),
+                    vision=[f"{(it['colors'] or [''])[0]} {it['category']}".strip() for it in a["vision"]],
                 )
                 if a["clues"]["products"]:
                     _search(a, 0, a["clues"]["products"][0]["queries"][0])
@@ -327,10 +392,19 @@ def _product_section(a: dict) -> dict | None:
     with st.container(border=True):
         conf = clue["confidence"]
         level = ("높음", "green") if conf >= 0.7 else (("보통", "blue") if conf >= 0.45 else ("낮음", "amber"))
+        item = _vision_item(a, clue)
+        thumb = f'<img src="{ui.jpeg_src(item["thumb"])}" alt="">' if item else ""
+        where = (
+            f"{item['frame_label']} · {item['region']} 영역"
+            if item and item.get("frame_label")
+            else (f"장면 {item['region']} 영역" if item else "영상·텍스트 단서")
+        )
+        ts_badge = ui.badge(f"등장 {clue['timestamp']}", "pink") if clue.get("timestamp") else ""
         st.html(
             f'<div style="display:flex;justify-content:space-between;align-items:center;gap:.5rem;flex-wrap:wrap">'
-            f'<div style="font-weight:800;font-size:1.05rem">{E(clue["label"])}</div>'
-            f'<div>{ui.badge("단서 신뢰도 " + level[0], level[1])}</div></div>'
+            f'<div class="con-target">{thumb}<div><div class="t">{E(clue["label"])}</div>'
+            f'<div class="s">{E(where)}</div></div></div>'
+            f'<div>{ts_badge}{ui.badge("단서 신뢰도 " + level[0], level[1])}</div></div>'
             + ui.chips(
                 [("브랜드", clue["brand"], "brand"), ("제품명", clue["product_name"], ""), ("분류", clue["category"], "")]
                 + [("색상", c, "") for c in clue["colors"][:4]]
@@ -349,15 +423,43 @@ def _product_section(a: dict) -> dict | None:
     return clue
 
 
+def _origin_hint(a: dict) -> None:
+    """영상에 링크는 없지만 '프로필 링크'·쇼핑몰 언급이 있을 때의 원본 단서 카드."""
+    hints = a["clues"].get("hints") or {}
+    with st.container(border=True):
+        rows = []
+        if hints.get("profile_link"):
+            rows.append(
+                "<b>크리에이터가 제품 링크를 채널 프로필에 두었어요.</b> 영상 설명·댓글에는 링크가 없어 자동으로 열어 보지는 못했어요. "
+                "아래 버튼으로 채널에서 직접 확인할 수 있어요."
+            )
+        if hints.get("malls"):
+            names = ", ".join(hints["malls"])
+            rows.append(f"<b>영상에서 {E(names)}이(가) 언급됐어요.</b> 판매처 바로가기에서 {E(names)}을(를) 맨 앞에 두었어요.")
+        quotes = "".join(
+            f'<div class="con-ev"><span class="src">채널 주인</span><span class="q">{E(q)}</span></div>' for q in hints.get("quotes", [])
+        )
+        st.html('<div class="con-note" style="background:transparent;padding:0">' + "<br>".join(rows) + "</div>" + quotes)
+        if hints.get("profile_link") and hints.get("channel_url"):
+            st.link_button("채널 프로필에서 링크 확인", hints["channel_url"], icon=":material/account_circle:")
+
+
 def _origin_section(a: dict, clue: dict) -> None:
     links = a["links"]
-    if not links:
+    hints = a["clues"].get("hints") or {}
+    has_hint = bool(hints.get("profile_link") or hints.get("malls"))
+    if not links and not has_hint:
         return
     related = [lk for lk in links if lk["id"] in clue.get("origin_link_ids", [])]
     others = [lk for lk in links if lk not in related]
     st.space("small")
     ui.section("2", "원본 출처", "See-Origin · 크리에이터가 직접 남긴 링크")
+    if not links:
+        _origin_hint(a)
+        return
     if not related:
+        if has_hint:
+            _origin_hint(a)
         st.caption("이 제품과 직접 연결된 크리에이터 링크는 없어요. 다른 링크는 아래에서 확인할 수 있어요.")
     for lk in related[:3]:
         _origin_card(a, lk)
@@ -418,7 +520,13 @@ def _origin_product(a: dict, lk: dict, title: str) -> dict:
 
 def _now_section(a: dict, clue: dict) -> None:
     st.space("small")
-    ui.section("3", "지금 살 수 있는 곳", "Now · 공식 쇼핑 검색 + 규칙 검증")
+    res = a.get("search") or {}
+    prov = res.get("provider") or S.shopping_provider
+    sub_label = {
+        "serper": "Now · Google 쇼핑 멀티몰 검색 + 규칙 검증",
+        "gemini_web": "Now · 멀티 쇼핑몰 검색 + 규칙 검증",
+    }.get(prov, "Now · 공식 쇼핑 검색 + 규칙 검증")
+    ui.section("3", "지금 살 수 있는 곳", sub_label)
     with st.form(f"qform_{a['run_id']}_{a['sel']}", border=False):
         c1, c2 = st.columns([4, 1.4], vertical_alignment="bottom")
         q = c1.text_input("검색어", value=a["query"], help="AI가 정리한 검색어예요. 직접 고쳐서 다시 검색할 수 있어요.")
@@ -430,16 +538,16 @@ def _now_section(a: dict, clue: dict) -> None:
     res = a.get("search") or {}
     group = category_group(clue.get("category", ""))
     if not res.get("enabled", S.shopping_enabled):
+        _mall_card(a, clue, group)
         st.html(
-            '<div class="con-note"><b>실시간 판매처 매칭이 아직 연결되지 않았어요.</b><br>'
-            "관리자가 네이버 쇼핑 검색 API 키를 설정하면 실제 판매 상품 Top 3를 비교해 드려요. "
-            "지금은 아래 승인된 쇼핑몰에서 같은 검색어로 바로 찾아볼 수 있어요.</div>"
+            '<div class="con-note" style="margin-top:.6rem"><b>앱 안에서 실제 판매 상품 Top 3를 비교하려면</b> 관리자가 '
+            "Serper Google 쇼핑 API 키(카드 없이 무료 2,500회) 또는 네이버 쇼핑 검색 API 키를 설정해야 해요. 키가 있으면 무신사·29CM·W컨셉 등 여러 쇼핑몰 상품을 "
+            "한 번에 모아 장면 속 아이템과 이미지까지 비교해 순위를 매겨요.</div>"
         )
-        _shortcuts(a, group)
         return
     if res.get("error"):
         st.error(res["error"], icon=":material/error:")
-        _shortcuts(a, group)
+        _mall_card(a, clue, group)
         return
     cands = list(res.get("candidates") or [])
     if not cands:
@@ -450,11 +558,16 @@ def _now_section(a: dict, clue: dict) -> None:
         _shortcuts(a, group)
         return
 
-    c1, c2 = st.columns([3, 2], vertical_alignment="center")
-    c1.caption(f"'{a['query']}' 검색 결과 {res['stats']['검색 결과']}건 중 규칙 검증을 통과한 상위 후보예요.")
-    sort = c2.segmented_control("정렬", SORTS, default=SORTS[0], key="sort_mode", label_visibility="collapsed", required=True)
-    if sort == SORTS[1]:
-        cands = sorted(cands, key=lambda p: p["price"])
+    sorts = [SORT_SCORE] + ([SORT_IMAGE] if res.get("image_ranked") else []) + [SORT_PRICE]
+    c1, c2 = st.columns([3, 2.3], vertical_alignment="center")
+    how = "텍스트·이미지" if res.get("image_ranked") else "텍스트"
+    malls_txt = f" ({res['mall_count']}개 쇼핑몰 비교)" if res.get("mall_count") else ""
+    c1.caption(f"'{a['query']}' 검색 결과 {res['stats']['검색 결과']}건{malls_txt} 중 규칙 검증을 통과하고 {how} 유사도가 높은 후보예요.")
+    sort = c2.segmented_control("정렬", sorts, default=SORT_SCORE, key=f"sort_{len(sorts)}", label_visibility="collapsed", required=True)
+    if sort == SORT_PRICE:
+        cands = sorted(cands, key=lambda p: (p["price"] <= 0, p["price"]))
+    elif sort == SORT_IMAGE:
+        cands = sorted(cands, key=lambda p: -(p.get("image_sim") or 0))
     for i, p in enumerate(cands[:3]):
         _candidate(a, i, p)
     if len(cands) > 3:
@@ -470,7 +583,7 @@ def _now_section(a: dict, clue: dict) -> None:
             + '<div class="con-cap" style="margin-top:.4rem">중고·렌탈·해외직구 상품은 검색 단계에서 제외하고, '
             "상위 후보는 판매 페이지 접속 여부(HTTP 상태)를 직접 확인해요. 가격 정렬은 AI가 아닌 규칙으로 처리해요.</div>"
         )
-    st.caption("원하는 제품이 없나요? 승인된 쇼핑몰에서 같은 검색어로 직접 찾아보세요.")
+    st.caption("원하는 제품이 없나요? 쇼핑몰에서 같은 검색어로 직접 찾아보세요.")
     _shortcuts(a, group)
 
 
@@ -480,8 +593,13 @@ def _candidate(a: dict, i: int, p: dict, compact: bool = False) -> None:
         c_img, c_body = st.columns([1, 2.6] if not compact else [1, 4], gap="medium")
         if p.get("image"):
             c_img.image(p["image"], width="stretch")
+        else:
+            c_img.html('<div class="con-noimg">판매처에서<br>이미지 확인</div>')
         with c_body:
+            mentioned = (a["clues"].get("hints") or {}).get("malls") or []
             badges = "".join(ui.badge(b, "pink" if "브랜드" in b else "blue") for b in p.get("badges", []))
+            if any(m.lower() in (p.get("mall") or "").lower() for m in mentioned):
+                badges += ui.badge("영상 언급 쇼핑몰", "pink")
             badges += ui.trust_badges(p.get("trust", "approved"), p.get("link_status"))
             swatches = ""
             if p.get("image_colors"):
@@ -504,7 +622,7 @@ def _candidate(a: dict, i: int, p: dict, compact: bool = False) -> None:
             with b3.popover("근거", icon=":material/analytics:", width="stretch"):
                 st.markdown("**이 순위인 이유**")
                 st.html(ui.breakdown_html(p["breakdown"]))
-                st.caption("텍스트 45% · 브랜드 25% · 카테고리 15% · 색상 15% (단서에 없는 항목은 제외 후 재계산)")
+                st.caption(f"{rank.weights_caption()} (단서에 없는 항목은 제외 후 재계산)")
             if not compact:
                 fk = f"fb_{a['run_id']}_{abs(hash(p['id'])) % 10**8}"
                 fc1, fc2 = st.columns([2.2, 1], vertical_alignment="center")
@@ -513,10 +631,31 @@ def _candidate(a: dict, i: int, p: dict, compact: bool = False) -> None:
                     st.feedback("thumbs", key=fk, on_change=_feedback, args=(a["run_id"], p["id"], fk))
 
 
+def _mall_links(a: dict, group: str | None) -> list[dict]:
+    hints = a["clues"].get("hints") or {}
+    return shortcut_links.shortcuts(a.get("query") or "", group, hints.get("malls"), hints.get("gender"))
+
+
+def _mall_card(a: dict, clue: dict, group: str | None) -> None:
+    """판매 상품 목록을 가져올 수 없을 때: 찾는 아이템 + 쇼핑몰 검색 결과 바로가기."""
+    item = _vision_item(a, clue)
+    with st.container(border=True):
+        thumb = f'<img src="{ui.jpeg_src(item["thumb"])}" alt="">' if item else ""
+        st.html(
+            f'<div class="con-target">{thumb}<div><div class="t">‘{E(a.get("query") or "")}’ 비슷한 상품 찾기</div>'
+            f'<div class="s">누르면 각 쇼핑몰의 검색 결과가 새 창으로 열려요. 영상에서 언급된 쇼핑몰이 맨 앞이에요.</div></div></div>'
+        )
+        _shortcuts(a, group)
+
+
 def _shortcuts(a: dict, group: str | None) -> None:
     with st.container(horizontal=True, gap="small"):
-        for sc in shortcut_links.shortcuts(a.get("query") or "", group):
-            st.link_button(sc["name"], sc["url"], icon=":material/open_in_new:")
+        for sc in _mall_links(a, group):
+            label = f"{sc['name']} · 영상 언급" if sc["mentioned"] else sc["name"]
+            st.link_button(
+                label, sc["url"], icon=":material/storefront:" if sc["mentioned"] else ":material/open_in_new:",
+                type="primary" if sc["mentioned"] else "secondary",
+            )
         if a["frame_key"] != "upload":
             f = _frame(a, a["frame_key"])
             if f:

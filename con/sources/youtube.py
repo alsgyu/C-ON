@@ -193,14 +193,18 @@ def _via_oembed(video_id: str) -> dict:
 
 
 # ---------------------------------------------------------------- 장면 이미지
-def frames(video_id: str) -> list[dict]:
-    base = f"https://i.ytimg.com/vi/{video_id}"
-    cover = f"{base}/maxresdefault.jpg"
+def _exists(url: str) -> bool:
     try:
-        if requests.head(cover, timeout=4).status_code != 200:
-            cover = f"{base}/hqdefault.jpg"
+        return requests.head(url, timeout=4).status_code == 200
     except requests.RequestException:
-        cover = f"{base}/hqdefault.jpg"
+        return False
+
+
+def frames(video_id: str, is_short: bool = False) -> list[dict]:
+    """대표 썸네일 + 자동 프레임 3장. 쇼츠는 세로 원본 비율 썸네일(oardefault)이 있으면 그것을 대표로 쓴다."""
+    base = f"https://i.ytimg.com/vi/{video_id}"
+    candidates = ([f"{base}/oardefault.jpg"] if is_short else []) + [f"{base}/maxresdefault.jpg"]
+    cover = next((u for u in candidates if _exists(u)), f"{base}/hqdefault.jpg")
     return [
         {"key": "cover", "label": "대표 썸네일", "url": cover},
         {"key": "hq1", "label": "초반 장면", "url": f"{base}/hq1.jpg"},
@@ -259,10 +263,11 @@ def fetch_video(video_id: str, url_hint_short: bool = False, api_key: str | None
             info = _via_ytdlp(video_id)
             via.append("공개 메타데이터(yt-dlp)")
         except Exception:
-            warnings.append("영상 설명·댓글을 가져오지 못했어요. 필요하면 아래 '텍스트 단서 직접 입력'을 이용해 주세요.")
+            warnings.append("영상 설명·댓글을 가져오지 못했어요. 필요하면 '장면 바꾸기 · 메모 추가'에서 찾는 제품을 메모로 알려 주세요.")
     if info is None:
         info = _via_oembed(video_id)  # 실패 시 LookupError 가 사용자에게 전달된다
         via.append("oEmbed")
+    is_short = _is_short(video_id, url_hint_short, info["duration"])
     return {
         "platform": "youtube",
         "video_id": video_id,
@@ -274,9 +279,9 @@ def fetch_video(video_id: str, url_hint_short: bool = False, api_key: str | None
         "tags": info["tags"][:30],
         "comments": _order_comments(info["comments"]),
         "comment_total": len(info["comments"]),
-        "is_short": _is_short(video_id, url_hint_short, info["duration"]),
+        "is_short": is_short,
         "duration": info["duration"],
-        "frames": frames(video_id),
+        "frames": frames(video_id, is_short),
         "fetched_via": via,
         "warnings": warnings,
     }

@@ -102,9 +102,23 @@ def _same_product(a: dict, b: dict) -> bool:
         return False  # 서로 다른 판매 링크가 달린 제품
     if _specific_name(a) and _specific_name(b) and cosine(bigrams(_specific_name(a)), bigrams(_specific_name(b))) < 0.6:
         return False  # 같은 브랜드라도 제품명이 다르면 다른 제품 ('롬앤 베어 물 틴트' ≠ '롬앤 더 쥬시 래스팅 틴트')
+    if a.get("vision_ref") and b.get("vision_ref") and a["vision_ref"] != b["vision_ref"]:
+        return False  # 장면의 서로 다른 영역(상의·하의 등)에서 찾은 아이템
     if a["colors"] and b["colors"] and not (a["weak"] or b["weak"]):
+        if a.get("visual") or b.get("visual"):
+            return bool(set(a["colors"]) & set(b["colors"])) or _near(a["colors"][0], b["colors"][0])
         return a["colors"][0] == b["colors"][0]
     return True
+
+
+NEAR_COLORS = [
+    {"화이트", "아이보리", "베이지"}, {"베이지", "카멜", "브라운"}, {"블랙", "차콜"}, {"차콜", "그레이"},
+    {"네이비", "블루"}, {"블루", "스카이블루"}, {"레드", "버건디"}, {"핑크", "코랄"}, {"그린", "카키"},
+]
+
+
+def _near(a: str, b: str) -> bool:
+    return any(a in g and b in g for g in NEAR_COLORS)
 
 
 def _specific_name(p: dict) -> str:
@@ -128,6 +142,8 @@ def _merge(m: dict, p: dict) -> None:
     m["confidence"] = min(0.9, max(m["confidence"], p["confidence"]) + 0.05)
     m["brand"] = m["brand"] or p["brand"]
     m["rank"] = m.get("rank") or p.get("rank")
+    m["vision_ref"] = m.get("vision_ref") or p.get("vision_ref")
+    m["visual"] = m.get("visual") or p.get("visual")
     # 제품명은 본문에서 직접 확인된 단서를 우선한다 (링크에서만 추정한 이름은 대체 가능)
     if p["product_name"] and not p["weak"] and (not m["product_name"] or m.get("name_weak")):
         m["product_name"], m["name_weak"] = p["product_name"], False
@@ -135,7 +151,43 @@ def _merge(m: dict, p: dict) -> None:
         m["product_name"], m["name_weak"] = p["product_name"], True
 
 
-def extract(video: dict, links: list[dict], memo: str = "") -> dict:
+REGION_ORDER = {"전체": 0, "상의": 1, "하의": 2, "신발": 3}
+
+
+def _product_from_vision(item: dict, text_cats: set[str], frame_label: str) -> dict:
+    """이미지 모델이 찾은 장면 아이템 → 제품 단서. 텍스트에 나온 카테고리가 후보 안에 있으면 그것을 택한다."""
+    cat = item["category"]
+    for alt, prob in item.get("alts", []):
+        if alt in text_cats and prob >= 0.15:
+            cat = alt
+            break
+    colors = list(item.get("colors") or [])
+    src_frame = item.get("frame_label") or frame_label
+    where = f"{src_frame} · {item['region']}" if item["region"] != "전체" else src_frame
+    quote = f"{where}: {cat} {round(item['prob'] * 100)}%" + (f", 색상 {'/'.join(colors)}" if colors else "")
+    return {
+        "label": f"{colors[0]} {cat}" if colors else cat,
+        "brand": "",
+        "product_name": "",
+        "category": cat,
+        "colors": colors,
+        "features": [],
+        "confidence": round(min(0.6, 0.25 + 0.35 * item["prob"]), 3),
+        "origin_link_ids": [],
+        "strong_links": [],
+        "evidence": [{"source": "이미지", "quote": quote}],
+        "weak": False,
+        "rank": None,
+        "vision_ref": item["id"],
+        "visual": True,
+        "region_order": REGION_ORDER.get(item["region"], 9),
+    }
+
+
+def extract(
+    video: dict, links: list[dict], memo: str = "", vision_items: list[dict] | None = None,
+    frame_label: str = "장면", gender: str | None = None,
+) -> dict:
     candidates: list[dict] = []
     desc = video.get("description") or ""
     title = video.get("title") or ""
@@ -182,6 +234,14 @@ def extract(video: dict, links: list[dict], memo: str = "") -> dict:
                 p["product_name"] = shorten(lk.get("page_title") or lk.get("slug") or "", 40)
                 candidates.append(p)
 
+    # 장면 이미지에서 찾은 아이템 (텍스트에 제품 정보가 없는 영상의 핵심 단서)
+    text_blob = " ".join(
+        [title_tags, desc, " ".join(video.get("tags") or []), " ".join(c["text"] for c in video.get("comments") or []), memo]
+    )
+    text_cats = set(find_categories(text_blob))
+    for item in vision_items or []:
+        candidates.append(_product_from_vision(item, text_cats, frame_label))
+
     merged: list[dict] = []
     for p in candidates:
         target = next((m for m in merged if _same_product(m, p)), None)
@@ -203,6 +263,8 @@ def extract(video: dict, links: list[dict], memo: str = "") -> dict:
         s += 0.3 if p["category"] in title_cats else 0
         s += 0.15 * asked.get(p["category"], 0)
         s += 0.1 * sum(asked.get(f"color:{c}", 0) for c in p["colors"])
+        s += 0.15 if p.get("visual") else 0  # 장면에 실제로 보이는 아이템
+        s -= 0.01 * p.get("region_order", 0)  # 같은 점수면 상의 → 하의 → 신발 순
         return s + (10 if p.get("memo") else 0)
 
     # '영상 속 틴트 구매링크:' 같은 안내 문구는 다른 근거가 있으면 근거 목록에서 뺀다
@@ -218,10 +280,16 @@ def extract(video: dict, links: list[dict], memo: str = "") -> dict:
         # 'TOP 5'처럼 순위를 매긴 영상은 영상 속 순위를 그대로 따른다 (메모로 지정한 제품은 맨 앞)
         ordered.sort(key=lambda m: (not m.get("memo"), m.get("rank") or 99))
     valid = {lk["id"] for lk in links}
-    products = [q for q in (normalize_product(p, valid) for p in ordered) if q][:MAX_PRODUCTS]
+    products = [q for q in (normalize_product(p, valid, gender) for p in ordered) if q][:MAX_PRODUCTS]
 
+    n_visual = sum(1 for p in ordered[:MAX_PRODUCTS] if p.get("visual") and all(e["source"] == "이미지" for e in p["evidence"]))
     if not products:
-        summary = "텍스트에서 제품 단서를 찾지 못했어요. 메모나 캡처로 찾는 제품을 알려 주세요."
+        summary = "텍스트와 장면에서 제품 단서를 찾지 못했어요. 메모나 캡처로 찾는 제품을 알려 주세요."
+    elif n_visual == len(products):
+        summary = f"텍스트에는 제품 정보가 없어 장면 이미지에서 아이템 {len(products)}개를 찾았어요."
+    elif n_visual:
+        summary = f"설명·댓글·제목과 장면 이미지에서 제품 단서 {len(products)}개를 찾았어요."
     else:
         summary = f"설명·댓글·제목에서 제품 단서 {len(products)}개를 찾았어요."
-    return {"summary": summary, "products": products, "notes": "규칙 기반 추출은 사전에 있는 단어만 인식해요."}
+    notes = "규칙 기반 추출은 사전에 있는 단어만 인식하고, 장면 아이템은 패션 이미지 모델이 추정한 결과예요."
+    return {"summary": summary, "products": products, "notes": notes}

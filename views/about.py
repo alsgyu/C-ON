@@ -46,11 +46,11 @@ st.html(
 
 <div class="ab-sec">처리 구조 — 세 가지 계층이 역할을 나눠요</div>
 <div class="ab-flow">
-  <div class="ab-node"><b>① 수집</b>영상 제목·설명·태그·댓글, 채널 주인 답글, 장면 이미지(썸네일·자동 프레임·직접 캡처)</div>
+  <div class="ab-node"><b>① 수집</b>영상 제목·설명·태그·댓글, 채널 주인 답글, 대표 썸네일·초/중/후반 장면 4컷 (또는 직접 캡처)</div>
   <div class="ab-arrow">→</div>
-  <div class="ab-node"><b>② 생성형 AI</b>줄임말·은어·해시태그와 장면 속 색상·소재를 검색 키워드로 정제 (URL 생성 금지)</div>
+  <div class="ab-node"><b>② 멀티모달 AI + 패션 비전</b>Gemini 쇼츠 영상 전체(장면·자막·음성) 또는 다중 장면 분석 + Marqo-FashionCLIP 영역 인식 (URL 생성 금지)</div>
   <div class="ab-arrow">→</div>
-  <div class="ab-node"><b>③ 검색 API + 유사도</b>공식 쇼핑 검색으로 실제 판매 상품 확보, 텍스트·브랜드·카테고리·색상 점수로 정렬</div>
+  <div class="ab-node"><b>③ 멀티몰 검색 + 유사도</b>공식 쇼핑 검색으로 여러 쇼핑몰 상품 확보, 텍스트·브랜드·카테고리·색상·이미지 유사도 점수로 재정렬</div>
   <div class="ab-arrow">→</div>
   <div class="ab-node"><b>④ 규칙 검증</b>승인 도메인, 접속(HTTP) 확인, 품절·중복·가격 정보 없음 제외, 가격순 정렬</div>
   <div class="ab-arrow">→</div>
@@ -84,7 +84,7 @@ def _status(ok: bool, label: str, on: str, off: str) -> str:
 st.html(
     '<table class="ab-tbl"><tr><th style="width:28%">구성 요소</th><th>상태</th></tr>'
     + _status(S.ai_engine != "rules", "단서 추출 엔진", S.ai_engine_label, "규칙 기반 추출로 동작 중 (AI 키 미설정)")
-    + _status(S.shopping_enabled, "쇼핑 검색", "네이버 쇼핑 검색 API 연결됨", "미연결 — 승인 쇼핑몰 검색 바로가기 제공")
+    + _status(S.shopping_enabled, "쇼핑 검색", S.shopping_label, "미연결 — 승인 쇼핑몰 검색 바로가기 제공")
     + _status(True, "영상 정보 수집", "YouTube Data API" if S.youtube_api_key else "공개 메타데이터 (oEmbed·yt-dlp)", "")
     + _status(True, "보관함·기록 저장", "사용자 브라우저(localStorage)에만 저장", "")
     + "</table>"
@@ -97,7 +97,7 @@ st.html(
 <tr><th style="width:28%">구분</th><th>내용</th></tr>
 <tr><td>지원 입력</td><td>YouTube Shorts·일반 영상 링크 + 선택적 캡처 1장·메모. Instagram 릴스·TikTok·직접 찍은 영상은 같은 구조(플랫폼 어댑터)로 확장 예정이에요.</td></tr>
 <tr><td>지원 분야</td><td>패션·뷰티 중심. 사전에 없는 분야도 AI 추출은 동작하지만 규칙 기반 대체 경로의 정확도는 낮아요.</td></tr>
-<tr><td>장면 분석</td><td>영상 파일을 내려받아 프레임을 파싱하지 않아요. 공개 썸네일·자동 프레임 또는 직접 올린 캡처 1장만 분석해요.</td></tr>
+<tr><td>영상·장면 분석</td><td>Gemini 연결 시 쇼츠(3분 이하 공개 영상)는 영상 전체(화면·자막·음성)를 직접 분석하고, 미지원·실패 시 대표 및 초·중·후반 장면 4컷으로 자동 대체해요.</td></tr>
 <tr><td>판매처 정보</td><td>품절·재고는 판매처 페이지 기준이에요. 상품명에 품절이 표기된 경우와 접속되지 않는 페이지만 규칙으로 걸러요.</td></tr>
 <tr><td>평가</td><td>'기록·평가' 화면의 적중률은 이 브라우저에서 남긴 피드백 기준이에요. 실제 탐색 시간 단축 효과는 아직 측정하지 않았어요.</td></tr>
 </table>

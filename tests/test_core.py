@@ -9,8 +9,9 @@ from PIL import Image
 
 from con import imaging, rank, verify
 from con.extract import build_query, normalize_clues
-from con.lexicon import find_categories, find_colors
+from con.lexicon import find_categories, find_colors, find_gender, find_malls, has_profile_link_hint
 from con.origin import collect_links, display_title
+from con.search import links as shortcut_links
 from con.search.naver import to_product
 from con.sources import detect_platform
 from con.sources.youtube import parse_video_id
@@ -84,6 +85,43 @@ def test_contains_term_korean_boundaries():
     assert contains_term("트렌치 코트", "코트")
 
 
+@pytest.mark.parametrize(
+    "text, term, expected",
+    [
+        ("#남자니트 #남자코디", "니트", True),  # 성별·계절 수식어가 붙은 해시태그
+        ("겨울코트 추천", "코트", True),
+        ("크롭니트를 샀어요", "니트", True),  # 조사
+        ("블랙니트", "니트", True),  # 색상 수식어
+        ("아이스크림 먹방", "크림", False),
+        ("반바지 코디", "바지", False),
+        ("카고팬츠 추천", "팬츠", False),
+    ],
+)
+def test_contains_term_compound_hashtags(text, term, expected):
+    assert contains_term(text, term) is expected
+
+
+def test_gender_malls_and_profile_hint():
+    assert find_gender("#남자가을코디 #남자니트") == "남성"
+    assert find_gender("여친룩 데일리") == "여성"
+    assert find_gender("가을 코디") is None
+    assert find_malls("*큐레이터샵은 무신사 큐레이터 활동의 일환으로") == ["무신사"]
+    assert find_malls("This is probably fine") == []  # 'ably' 는 단어 경계로만
+    assert find_malls("KREAM 발매가") == ["KREAM"]
+    assert has_profile_link_hint("소개드린 제품들은 프로필 링크에서 확인 가능합니다")
+
+
+def test_shortcuts_put_mentioned_mall_first_and_encode_query():
+    out = shortcut_links.shortcuts("남성 그린 니트", "패션", mentioned=["무신사"], gender="남성")
+    names = [s["name"] for s in out]
+    assert names[0] == "무신사" and out[0]["mentioned"]
+    assert "올리브영" not in names  # 뷰티 전용몰 제외
+    assert names.index("에이블리") > names.index("KREAM")  # 남성 검색이면 여성 중심몰은 뒤로
+    assert "%EB%82%A8%EC%84%B1%20" in out[0]["url"]  # 공백은 %20
+    beauty = [s["name"] for s in shortcut_links.shortcuts("롬앤 틴트", "뷰티")]
+    assert beauty[0] == "올리브영" and "무신사" not in beauty
+
+
 def test_lexicon_does_not_confuse_best_with_vest():
     assert "조끼" not in find_categories("인기상품 Best5 베스트 모음")
     assert "조끼" in find_categories("니트 조끼 코디")
@@ -141,6 +179,10 @@ def test_normalize_clues_drops_unknown_link_ids_and_dedupes():
          "브이넥 레드 가디건"),
         ({"brand": "롬앤", "product_name": "더 쥬시 래스팅 틴트", "colors": [], "category": "틴트"},
          "롬앤 더 쥬시 래스팅 틴트"),
+        ({"brand": "", "product_name": "니트", "colors": ["그린"], "category": "니트", "gender": "남성"},
+         "남성 그린 니트"),  # 제품명이 카테고리뿐이면 색상 + 카테고리, 성별은 앞에
+        ({"brand": "", "product_name": "", "colors": ["핑크"], "category": "립틴트", "gender": "여성"},
+         "핑크 립틴트"),  # 성별은 패션 의류·신발에만
     ],
 )
 def test_build_query(product, expected):
@@ -175,9 +217,25 @@ def test_score_prefers_matching_brand_and_explains():
     other = rank.score(clue, "롬앤 더 쥬시 래스팅 틴트", to_product({**NAVER_ITEM, "title": "페리페라 잉크 벨벳 틴트", "brand": "페리페라"}))
     assert good["score"] > other["score"]
     assert "브랜드 일치" in good["badges"]
-    assert {b["signal"] for b in good["breakdown"]} == {"text", "brand", "category", "color"}
+    assert {b["signal"] for b in good["breakdown"]} == {"text", "brand", "category", "color", "image"}
     color = next(b for b in good["breakdown"] if b["signal"] == "color")
     assert color["value"] is None  # 단서에 색상이 없으면 색상 점수는 계산에서 빠진다
+    image = next(b for b in good["breakdown"] if b["signal"] == "image")
+    assert image["value"] is None  # 장면 이미지 비교를 안 하면 이미지 점수도 빠진다
+
+
+def test_image_similarity_signal_reorders_visual_lookalikes():
+    clue = {"brand": "", "product_name": "", "category": "니트", "colors": ["그린"], "label": "그린 니트"}
+    a = to_product({**NAVER_ITEM, "title": "남성 그린 니트 스웨터", "brand": ""})
+    b = to_product({**NAVER_ITEM, "title": "남성 그린 니트 스웨터 오버핏", "brand": ""})
+    near = rank.score(clue, "남성 그린 니트", a, None, 0.82)
+    far = rank.score(clue, "남성 그린 니트", b, None, 0.45)
+    assert near["score"] > far["score"]
+    assert "장면과 비슷한 모양" in near["badges"] and "장면과 비슷한 모양" not in far["badges"]
+    assert near["image_sim"] == 0.82
+    assert rank.image_score(0.45)[0] == 0.0 and rank.image_score(0.9)[0] == 1.0
+    assert abs(sum(rank.WEIGHTS.values()) - 1.0) < 1e-9
+    assert "이미지 유사 20%" in rank.weights_caption()
 
 
 # ------------------------------------------------------------------ 이미지 색상

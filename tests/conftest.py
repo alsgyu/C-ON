@@ -83,7 +83,8 @@ def make_settings(**over) -> Settings:
     values = dict(
         anthropic_api_key=None, claude_model="claude-opus-5-5", claude_effort="low",
         gemini_api_key=None, gemini_model="gemini-flash-latest", llm_provider="auto",
-        naver_client_id=None, naver_client_secret=None, youtube_api_key=None,
+        naver_client_id=None, naver_client_secret=None, serper_api_key=None,
+        enable_gemini_search=False, youtube_api_key=None,
         daily_ai_limit=300, session_ai_limit=30,
     )
     values.update(over)

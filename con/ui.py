@@ -5,6 +5,8 @@
 
 from __future__ import annotations
 
+import base64
+
 import html
 from urllib.parse import unquote
 
@@ -147,6 +149,16 @@ h1, h2, h3 { letter-spacing: -0.02em; }
 .con-meta { font-size:.84rem; color:var(--con-sub); line-height:1.6; }
 .con-meta b { color:var(--con-ink); }
 
+.con-items { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:.45rem; margin-top:.55rem; }
+.con-item { border:1px solid var(--con-line); border-radius:12px; overflow:hidden; background:var(--con-card, #fff); }
+.con-item.on { border-color:var(--con-primary); box-shadow:0 0 0 2px var(--con-primary-soft); }
+.con-item img { width:100%; aspect-ratio:1/1; object-fit:cover; display:block; background:var(--con-soft); }
+.con-item .l { font-size:.74rem; padding:.3rem .45rem .35rem; line-height:1.3; color:var(--con-ink); font-weight:700; }
+.con-item .l span { display:block; color:var(--con-faint); font-weight:500; font-size:.7rem; }
+.con-target { display:flex; gap:.7rem; align-items:center; }
+.con-target img { width:64px; height:64px; object-fit:cover; border-radius:10px; flex:none; background:var(--con-soft); }
+.con-target .t { font-weight:800; font-size:1.02rem; color:var(--con-ink); }
+.con-target .s { font-size:.8rem; color:var(--con-sub); margin-top:.15rem; }
 .con-note { font-size:.84rem; color:var(--con-sub); background:var(--con-soft); border-radius:12px; padding:.7rem .85rem; line-height:1.55; }
 .con-empty { text-align:center; padding:2.4rem 1rem; color:var(--con-sub); }
 .con-empty .big { font-size:2.2rem; }
@@ -178,6 +190,25 @@ def section(num: str, title: str, sub: str = "") -> None:
         f'<div class="con-sec"><div class="num">{E(num)}</div><div class="ttl">{E(title)}</div>'
         f'<div class="sub">{E(sub)}</div></div>'
     )
+
+
+def jpeg_src(data: bytes) -> str:
+    return "data:image/jpeg;base64," + base64.b64encode(data).decode()
+
+
+def item_tiles(items: list[dict], selected: str | None = None) -> str:
+    """장면에서 인식한 아이템(영역 이미지 + 카테고리·색상) 타일."""
+    tiles = []
+    for it in items:
+        on = " on" if it["id"] == selected else ""
+        label = f"{(it.get('colors') or [''])[0]} {it['category']}".strip()
+        fl = it.get("frame_label")
+        sub = f"{fl} · {it['region']}" if fl and fl != "대표 썸네일" else it["region"]
+        tiles.append(
+            f'<div class="con-item{on}"><img src="{jpeg_src(it["thumb"])}" alt="{E(label)}">'
+            f'<div class="l">{E(label)}<span>{E(sub)} · {round(it["prob"] * 100)}%</span></div></div>'
+        )
+    return f'<div class="con-items">{"".join(tiles)}</div>'
 
 
 def badge(text: str, tone: str = "") -> str:

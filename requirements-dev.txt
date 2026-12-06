@@ -1,2 +1,3 @@
 -r requirements.txt
 pytest>=9.0
+tokenizers>=0.20  # scripts/build_clip_labels.py (라벨 임베딩 재생성) 전용

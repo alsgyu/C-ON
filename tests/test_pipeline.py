@@ -110,7 +110,7 @@ def test_find_candidates_rule_filters(monkeypatch):
         return [dict(i) for i in items] if len(calls) == 1 else []
 
     monkeypatch.setattr(pipeline.naver, "search", fake_search)
-    monkeypatch.setattr(pipeline, "_image_colors", lambda url: [])
+    monkeypatch.setattr(pipeline, "_fetch", lambda url: None)
     monkeypatch.setattr(pipeline.verify, "check_link", lambda url: "dead" if "gone" in url else "ok")
 
     clue = {"brand": "롬앤", "product_name": "더 쥬시 래스팅 틴트", "category": "틴트", "colors": [], "queries": ["롬앤 쥬시"]}
@@ -128,3 +128,257 @@ def test_find_candidates_rule_filters(monkeypatch):
 def test_find_candidates_disabled_without_keys():
     res = pipeline.find_candidates({"queries": []}, "q", make_settings())
     assert res["enabled"] is False and res["candidates"] == []
+
+
+# ------------------------------------------------------------------ Gemini 영상 전체 분석 · 다중 프레임
+def test_extract_clues_gemini_watches_short_video_and_records_timestamp(monkeypatch, fashion_video, fashion_links):
+    seen = {}
+
+    def fake_gemini(context, image_b64, *, api_key, model, video_url=None, extra_images_b64=None):
+        seen["video_url"] = video_url
+        seen["extra_count"] = len(extra_images_b64 or [])
+        return {
+            "summary": "쇼츠 속 아이보리 가디건",
+            "notes": "",
+            "_watched_video": True,
+            "products": [
+                {
+                    "label": "하오칸 아이보리 가디건",
+                    "brand": "하오칸",
+                    "product_name": "브이넥 크롭 가디건",
+                    "category": "가디건",
+                    "colors": ["아이보리"],
+                    "features": ["브이넥"],
+                    "queries": ["하오칸 브이넥 가디건 아이보리", "남성 아이보리 브이넥 가디건"],
+                    "confidence": 0.9,
+                    "timestamp": "0:08",
+                    "origin_link_ids": ["L1"],
+                    "evidence": [{"source": "영상", "quote": "0:08 전신 착장 컷"}],
+                }
+            ],
+        }
+
+    video = {**fashion_video, "platform": "youtube", "url": "https://www.youtube.com/watch?v=Gx4xZ8arB_o", "is_short": True, "duration": 35}
+    monkeypatch.setattr(llm, "extract_with_gemini", fake_gemini)
+    res = pipeline.extract_clues(
+        video, fashion_links, "", None, "대표 썸네일", make_settings(gemini_api_key="test"),
+    )
+    assert seen["video_url"] == "https://www.youtube.com/watch?v=Gx4xZ8arB_o"
+    assert res["engine"] == "gemini"
+    assert res["watched_video"] is True
+    assert res["analysis_mode"] == "video"
+    assert "영상 전체 분석" in res["engine_label"]
+    assert res["products"][0]["timestamp"] == "0:08"
+    assert res["products"][0]["evidence"][0]["source"] == "영상"
+
+
+def test_gemini_falls_back_to_multiframe_when_video_uri_fails(monkeypatch):
+    calls = []
+
+    class FakeResp:
+        def __init__(self, status_code, payload=None):
+            self.status_code = status_code
+            self.ok = 200 <= status_code < 300
+            self._payload = payload or {}
+
+        def json(self):
+            return self._payload
+
+    def fake_post(url, headers=None, json=None, timeout=90):
+        parts = json["contents"][0]["parts"]
+        calls.append(parts)
+        if any("file_data" in p for p in parts):
+            return FakeResp(400)
+        return FakeResp(
+            200,
+            {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": '{"summary":"니트","notes":"","products":[{"label":"그린 니트","brand":"","product_name":"","category":"니트","colors":["그린"],"features":[],"queries":["남성 그린 니트"],"confidence":0.5,"timestamp":"","origin_link_ids":[],"evidence":[{"source":"이미지","quote":"초반 장면"}]}]}'
+                                }
+                            ]
+                        }
+                    }
+                ]
+            },
+        )
+
+    monkeypatch.setattr(llm.requests, "post", fake_post)
+    out = llm.extract_with_gemini(
+        "context",
+        "MAIN_B64",
+        api_key="key",
+        model="gemini-flash-latest",
+        video_url="https://www.youtube.com/watch?v=Gx4xZ8arB_o",
+        extra_images_b64=[("초반 장면", "F1_B64"), ("중간 장면", "F2_B64")],
+    )
+    assert len(calls) == 2
+    assert any("file_data" in p for p in calls[0])
+    assert not any("file_data" in p for p in calls[1])
+    assert sum(1 for p in calls[1] if "inline_data" in p) == 3
+    assert out["_watched_video"] is False
+    assert out["products"][0]["label"] == "그린 니트"
+
+
+def test_detect_items_multi_picks_best_shot_per_region(monkeypatch):
+    from con import vision
+
+    per_frame = {
+        b"cover": [{"id": "상의", "region": "상의", "category": "니트", "prob": 0.55, "colors": ["그린"], "thumb": b"t1", "emb": None}],
+        b"hq2": [
+            {"id": "상의", "region": "상의", "category": "니트", "prob": 0.88, "colors": ["그린"], "thumb": b"t2", "emb": None},
+            {"id": "하의", "region": "하의", "category": "청바지", "prob": 0.72, "colors": ["블루"], "thumb": b"t3", "emb": None},
+        ],
+    }
+    monkeypatch.setattr(vision, "detect_items", lambda data, is_short=False: [dict(x) for x in per_frame.get(data, [])])
+    items = vision.detect_items_multi([("대표 썸네일", b"cover"), ("중간 장면", b"hq2")], is_short=True)
+    assert [it["region"] for it in items] == ["상의", "하의"]
+    assert items[0]["prob"] == 0.88 and items[0]["frame_label"] == "중간 장면"
+    assert items[1]["frame_label"] == "중간 장면"
+
+
+# ------------------------------------------------------------------ Gemini 멀티 쇼핑몰 검색 (네이버 키 없을 때)
+def test_gemini_shop_parses_grounding_chunks_and_jsonld(monkeypatch):
+    from con.search import gemini_shop
+
+    class FakeResp:
+        status_code = 200
+        ok = True
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "groundingMetadata": {
+                            "groundingChunks": [
+                                {"web": {"uri": "https://redirect.test/1", "title": "하오칸 브이넥 가디건 - 무신사"}},
+                                {"web": {"uri": "https://redirect.test/2", "title": "유튜브 후기"}},
+                                {"web": {"uri": "https://redirect.test/3", "title": "미니멀 아이보리 가디건 - 29CM"}},
+                                {"web": {"uri": "https://redirect.test/4", "title": "사라진 상품"}},
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    html_musinsa = (
+        '<html><head>'
+        '<script type="application/ld+json">'
+        '{"@type":"Product","name":"하오칸 미니멀 브이넥 크롭 가디건","brand":{"name":"하오칸"},'
+        '"image":"https://img.musinsa.com/cardigan.jpg","offers":{"price":"59000"}}'
+        "</script></head></html>"
+    ).encode("utf-8")
+
+    def fake_fetch(url, timeout=6, max_bytes=350_000):
+        mapping = {
+            "https://redirect.test/1": ("https://www.musinsa.com/products/1001", 200, html_musinsa, "text/html"),
+            "https://redirect.test/2": ("https://www.youtube.com/watch?v=abc", 200, b"", "text/html"),
+            "https://redirect.test/3": ("https://www.29cm.co.kr/product/2002", 403, None, ""),
+            "https://redirect.test/4": ("https://www.wconcept.co.kr/Product/404", 404, b"", "text/html"),
+        }
+        return mapping[url]
+
+    monkeypatch.setattr(gemini_shop.requests, "post", lambda *a, **k: FakeResp())
+    monkeypatch.setattr(gemini_shop.verify, "safe_fetch", fake_fetch)
+
+    items = gemini_shop.search("하오칸 브이넥 가디건", api_key="key")
+    assert [it["mall"] for it in items] == ["무신사", "29CM"]
+    assert items[0]["price"] == 59000
+    assert items[0]["brand"] == "하오칸"
+    assert items[0]["image"] == "https://img.musinsa.com/cardigan.jpg"
+    assert items[0]["link_status"] == "ok"
+    assert items[1]["price"] == 0 and items[1]["link_status"] == "unknown"
+
+
+def test_find_candidates_uses_gemini_web_when_only_gemini_key(monkeypatch):
+    web_items = [
+        {
+            "id": "web:1", "title": "남성 아이보리 브이넥 가디건", "link": "https://www.musinsa.com/products/1",
+            "image": "", "price": 49000, "mall": "무신사", "brand": "무신사스탠다드", "maker": "",
+            "category_path": "", "source": "멀티 쇼핑몰 검색", "link_status": "ok",
+        },
+        {
+            "id": "web:2", "title": "미니멀 브이넥 니트 가디건", "link": "https://www.29cm.co.kr/product/2",
+            "image": "", "price": 0, "mall": "29CM", "brand": "", "maker": "",
+            "category_path": "", "source": "멀티 쇼핑몰 검색", "link_status": "unknown",
+        },
+    ]
+    monkeypatch.setattr(pipeline.gemini_shop, "search", lambda *a, **k: [dict(x) for x in web_items])
+    monkeypatch.setattr(pipeline, "_fetch", lambda url: None)
+
+    clue = {"brand": "", "product_name": "", "category": "가디건", "colors": ["아이보리"], "queries": ["남성 아이보리 브이넥 가디건"]}
+    res = pipeline.find_candidates(
+        clue, "남성 아이보리 브이넥 가디건", make_settings(gemini_api_key="test", enable_gemini_search=True),
+    )
+    assert res["enabled"] is True
+    assert res["provider"] == "gemini_web"
+    assert res["mall_count"] == 2
+    assert len(res["candidates"]) == 2
+    assert {c["mall"] for c in res["candidates"]} == {"무신사", "29CM"}
+
+
+def test_serper_shopping_parses_krw_and_ranks_multimall(monkeypatch):
+    from con.search import serper
+
+    class FakeResp:
+        status_code = 200
+        ok = True
+
+        def json(self):
+            return {
+                "organic": [
+                    {
+                        "title": "하오칸 미니멀 브이넥 크롭 가디건 아이보리 - 사이즈 & 후기",
+                        "link": "https://www.musinsa.com/products/111",
+                        "snippet": "할인가 59,000원",
+                    },
+                    {
+                        "title": "[맨온더분] 브이넥 가디건 아이보리",
+                        "link": "https://m.wconcept.co.kr/Product/222",
+                        "snippet": "판매가 49,000원",
+                    },
+                    {
+                        "title": "리뷰 게시판",
+                        "link": "https://haokan.co.kr/article/review/4/123/",
+                        "snippet": "후기",
+                    },
+                ]
+            }
+
+    html_musinsa = (
+        '<html><head><meta property="og:title" content="하오칸 미니멀 브이넥 크롭 가디건">'
+        '<meta property="og:image" content="https://img.musinsa.com/a.jpg">'
+        '<meta property="product:price:amount" content="59000"></head></html>'
+    ).encode("utf-8")
+    html_wconcept = (
+        '<html><head><meta property="og:title" content="[W CONCEPT]">'
+        '<meta property="og:image" content="https://img.wconcept.co.kr/b.jpg"></head></html>'
+    ).encode("utf-8")
+
+    def fake_fetch(url, timeout=5, max_bytes=320_000):
+        if "musinsa.com" in url:
+            return url, 200, html_musinsa, "text/html"
+        return url, 200, html_wconcept, "text/html"
+
+    monkeypatch.setattr(serper.requests, "post", lambda *a, **k: FakeResp())
+    monkeypatch.setattr(serper.verify, "safe_fetch", fake_fetch)
+    monkeypatch.setattr(pipeline, "_fetch", lambda url: None)
+
+    clue = {
+        "brand": "하오칸",
+        "product_name": "미니멀 브이넥 크롭 가디건",
+        "category": "가디건",
+        "colors": ["아이보리"],
+        "queries": ["하오칸 미니멀 브이넥 크롭 가디건"],
+    }
+    res = pipeline.find_candidates(clue, "하오칸 미니멀 브이넥 크롭 가디건", make_settings(serper_api_key="serper-test"))
+    assert res["enabled"] is True
+    assert res["provider"] == "serper"
+    assert res["mall_count"] == 2
+    assert [c["mall"] for c in res["candidates"]] == ["무신사", "W컨셉"]
+    assert res["candidates"][0]["price"] == 59000
+    assert res["candidates"][1]["price"] == 49000  # snippet 가격 추출 + 제네릭 [W CONCEPT] 제목 대체
+    assert res["candidates"][1]["title"] == "[맨온더분] 브이넥 가디건 아이보리"

@@ -7,7 +7,9 @@
 
 from __future__ import annotations
 
-from .textutil import contains_term
+import re
+
+from .textutil import contains_term, squash
 
 # 대표 카테고리 → (분류, 동의어 목록)
 CATEGORIES: dict[str, tuple[str, list[str]]] = {
@@ -31,6 +33,8 @@ CATEGORIES: dict[str, tuple[str, list[str]]] = {
     "슬랙스": ("패션", ["슬랙스", "slacks"]),
     "청바지": ("패션", ["청바지", "데님팬츠", "jeans", "denim"]),
     "팬츠": ("패션", ["팬츠", "바지", "pants", "trousers"]),
+    "카고팬츠": ("패션", ["카고팬츠", "카고 팬츠", "cargo pants"]),
+    "반바지": ("패션", ["반바지", "숏팬츠", "하프팬츠", "버뮤다팬츠"]),
     "레깅스": ("패션", ["레깅스", "leggings"]),
     "트레이닝복": ("패션", ["트레이닝", "조거팬츠", "트랙팬츠", "track pants"]),
     # 신발·잡화
@@ -199,6 +203,55 @@ SLANG_STOPWORDS: list[str] = [
     "ootd", "데일리룩", "데일리", "코디", "추천", "fyp", "shorts", "daily", "dailylook", "패션",
     "남자코디", "여자코디", "남자패션", "여자패션", "하울", "언박싱", "리뷰",
 ]
+
+
+# 성별 단서 (패션 검색어 앞에 '남성'/'여성'을 붙이는 데 사용)
+GENDER_WORDS: dict[str, list[str]] = {
+    "남성": ["남자", "남성", "남친", "맨즈", "mens", "menswear"],
+    "여성": ["여자", "여성", "여친", "우먼", "womens", "womenswear"],
+}
+
+# 영상에서 언급된 쇼핑몰 → 바로가기 순서를 앞으로
+MALL_WORDS: dict[str, list[str]] = {
+    "무신사": ["무신사", "musinsa"],
+    "29CM": ["29cm"],
+    "W컨셉": ["w컨셉", "더블유컨셉", "wconcept"],
+    "에이블리": ["에이블리", "ably"],
+    "지그재그": ["지그재그", "zigzag"],
+    "KREAM": ["kream"],
+    "올리브영": ["올리브영", "oliveyoung"],
+    "쿠팡": ["쿠팡", "coupang"],
+    "네이버쇼핑": ["스마트스토어", "smartstore", "네이버쇼핑"],
+}
+
+# '제품은 프로필 링크에 있어요' 류의 안내 (링크가 영상 밖에 있음)
+PROFILE_LINK_PATTERNS = ["프로필링크", "프로필 링크", "프로필에 링크", "프로필 확인", "링크트리", "linktr", "인포크", "litt.ly"]
+
+
+def find_gender(text: str) -> str | None:
+    t = squash(text)
+    score = {g: sum(t.count(squash(w)) for w in words) for g, words in GENDER_WORDS.items()}
+    if score["남성"] > score["여성"]:
+        return "남성"
+    if score["여성"] > score["남성"]:
+        return "여성"
+    return None
+
+
+def _mentions(text: str, squashed: str, word: str) -> bool:
+    if word.isascii():  # 영문 별칭은 단어 경계로 ('probably' 안의 'ably' 제외)
+        return re.search(rf"(?<![a-z0-9]){re.escape(word)}(?![a-z])", text.lower()) is not None
+    return squash(word) in squashed
+
+
+def find_malls(text: str) -> list[str]:
+    t = squash(text)
+    return [m for m, words in MALL_WORDS.items() if any(_mentions(text, t, w) for w in words)]
+
+
+def has_profile_link_hint(text: str) -> bool:
+    t = squash(text)
+    return any(squash(p) in t for p in PROFILE_LINK_PATTERNS)
 
 
 def find_categories(text: str) -> list[str]:

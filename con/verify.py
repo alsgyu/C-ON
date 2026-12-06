@@ -48,6 +48,8 @@ APPROVED_DOMAINS: dict[str, str] = {
     "wemakeprice.com": "위메프",
     "interpark.com": "인터파크",
     "brandi.co.kr": "브랜디",
+    "hiver.co.kr": "하이버",
+    "fashionplus.co.kr": "패션플러스",
     "amazon.com": "Amazon",
     "uniqlo.com": "유니클로",
     "zara.com": "ZARA",

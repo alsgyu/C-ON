@@ -48,11 +48,23 @@ def hashtags(text: str) -> list[str]:
     return out
 
 
+# 짧은 한글 용어 앞에 붙어도 되는 수식어 (#남자니트, #겨울코트, 크롭니트, 블랙바지)
+COMPOUND_PREFIXES = (
+    "남자", "여자", "남성", "여성", "남친", "여친", "남녀", "공용", "커플", "키즈", "아동",
+    "봄", "여름", "가을", "겨울", "간절기", "데일리", "기본", "오버핏", "크롭", "롱", "숏", "와이드", "니트",
+    "블랙", "화이트", "그레이", "네이비", "베이지", "브라운", "카키", "아이보리", "차콜", "그린", "레드", "핑크",
+    "검정", "흰", "회색", "남색", "갈색", "빨간", "파란",
+)
+# 짧은 한글 용어 뒤에 붙어도 되는 조사
+PARTICLES = ("으로", "랑", "를", "을", "는", "은", "이", "가", "도", "와", "과", "로", "에", "의", "만")
+
+
 def contains_term(haystack: str, term: str) -> bool:
     """term 이 haystack 에 등장하는지 검사.
 
     - 라틴 문자 용어는 단어 경계 기준으로 비교한다 (red ⊄ credit).
-    - 2글자 이하 한글 용어는 앞뒤가 한글이 아닐 때만 인정한다 (헤라 ⊄ 헤라클레스).
+    - 2글자 이하 한글 용어는 앞뒤가 한글이 아닐 때 인정하되, 앞에 알려진 수식어(남자·겨울·크롭 등)가
+      붙거나 뒤에 조사가 붙은 경우도 인정한다 (#남자니트 ⊃ 니트, 헤라 ⊄ 헤라클레스, 크림 ⊄ 아이스크림).
     - 그 외 한글 용어는 띄어쓰기를 무시하고 부분 문자열로 비교한다.
     """
     if not term:
@@ -64,8 +76,23 @@ def contains_term(haystack: str, term: str) -> bool:
     if not HANGUL_RE.search(t):
         return re.search(rf"(?<![0-9a-z]){re.escape(t)}(?![0-9a-z])", h) is not None
     if len(t.replace(" ", "")) <= 2:
-        return re.search(rf"(?<![가-힣]){re.escape(t)}(?![가-힣])", h) is not None
+        for m in re.finditer(re.escape(t), h):
+            before, after = h[: m.start()], h[m.end():]
+            left_ok = not before or not HANGUL_RE.match(before[-1]) or _ends_with_prefix(before)
+            right_ok = not after or not HANGUL_RE.match(after[0]) or _starts_with_particle(after)
+            if left_ok and right_ok:
+                return True
+        return False
     return t.replace(" ", "") in h.replace(" ", "")
+
+
+def _ends_with_prefix(before: str) -> bool:
+    word = re.split(r"[^가-힣]", before)[-1]
+    return any(word.endswith(p) and (len(word) == len(p) or _ends_with_prefix(word[: -len(p)])) for p in COMPOUND_PREFIXES)
+
+
+def _starts_with_particle(after: str) -> bool:
+    return any(after.startswith(p) and (len(after) == len(p) or not HANGUL_RE.match(after[len(p)])) for p in PARTICLES)
 
 
 def bigrams(text: str) -> Counter:

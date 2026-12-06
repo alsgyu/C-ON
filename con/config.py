@@ -35,6 +35,8 @@ class Settings:
     llm_provider: str  # auto | claude | gemini | rules
     naver_client_id: str | None
     naver_client_secret: str | None
+    serper_api_key: str | None
+    enable_gemini_search: bool
     youtube_api_key: str | None
     daily_ai_limit: int
     session_ai_limit: int
@@ -62,8 +64,28 @@ class Settings:
         }[self.ai_engine]
 
     @property
+    def shopping_provider(self) -> str | None:
+        """사용할 쇼핑 검색 엔진: Serper Google 쇼핑 → 네이버 쇼핑 API → (유료 Gemini 옵션)."""
+        if self.serper_api_key:
+            return "serper"
+        if self.naver_client_id and self.naver_client_secret:
+            return "naver"
+        if self.enable_gemini_search and self.gemini_api_key:
+            return "gemini_web"
+        return None
+
+    @property
     def shopping_enabled(self) -> bool:
-        return bool(self.naver_client_id and self.naver_client_secret)
+        return self.shopping_provider is not None
+
+    @property
+    def shopping_label(self) -> str:
+        return {
+            "serper": "Google 쇼핑 멀티몰 검색 연결됨 (Serper)",
+            "naver": "네이버 쇼핑 검색 API 연결됨",
+            "gemini_web": "멀티 쇼핑몰 검색 연결됨 (Gemini Google Search Grounding)",
+            None: "미연결 — 승인 쇼핑몰 검색 바로가기 제공",
+        }[self.shopping_provider]
 
 
 def _int(name: str, default: int) -> int:
@@ -83,6 +105,8 @@ def load_settings() -> Settings:
         llm_provider=(secret("LLM_PROVIDER", "auto") or "auto").lower(),
         naver_client_id=secret("NAVER_CLIENT_ID"),
         naver_client_secret=secret("NAVER_CLIENT_SECRET"),
+        serper_api_key=secret("SERPER_API_KEY"),
+        enable_gemini_search=(secret("ENABLE_GEMINI_SEARCH", "") or "").lower() in ("1", "true", "yes", "on"),
         youtube_api_key=secret("YOUTUBE_API_KEY"),
         daily_ai_limit=_int("DAILY_AI_LIMIT", 300),
         session_ai_limit=_int("SESSION_AI_LIMIT", 30),

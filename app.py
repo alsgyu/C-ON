@@ -19,8 +19,9 @@ st.set_page_config(
     },
 )
 
-from con import state, ui  # noqa: E402
+from con import services, state, ui  # noqa: E402
 
+services.start_vision_warmup()  # 패션 이미지 모델을 백그라운드로 준비 (서버당 한 번)
 state.init()
 ui.inject_css()
 st.logo(str(ROOT / "assets/logo.svg"), size="large")
