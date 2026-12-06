@@ -68,6 +68,7 @@ h1, h2, h3 { letter-spacing: -0.025em; }
   text-align: left;
 }
 .st-key-con_bridge { display: none !important; }
+[data-testid="stLogo"], [data-testid="stSidebarLogo"] { cursor: pointer !important; }
 
 /* 랜딩 히어로 */
 .con-hero {

@@ -174,6 +174,7 @@ def run_analysis(url: str, upload: bytes | None, memo: str) -> None:
             a["search"] = None
         state.update_history(a["run_id"], timings=a["timings"])
     ss.analysis = a
+    st.query_params["v"] = vid
     st.rerun()
 
 
@@ -181,6 +182,7 @@ def run_analysis(url: str, upload: bytes | None, memo: str) -> None:
 def _reset() -> None:
     ss.analysis = None
     ss.pop("pending_url", None)
+    st.query_params.clear()
 
 
 def _start_example(url: str) -> None:
@@ -506,9 +508,13 @@ def _candidate(a: dict, i: int, p: dict, compact: bool = False) -> None:
             c_img.html('<div class="con-noimg">이미지 없음</div>')
         with c_body:
             price = ui.won(p["price"])
+            clue = a["clues"]["products"][a["sel"]]
+            kind_badge = ""
+            if clue.get("brand") or clue.get("product_name"):
+                kind_badge = ui.badge("동일 제품", "dark") if p.get("match_kind") == "exact" else ui.badge("비슷한 상품")
             st.html(
                 f'<div><span class="con-rank {"top" if i == 0 else ""}">{i + 1}위</span>'
-                f'<span class="con-mall">{E(p["mall"])}</span></div>'
+                f'<span class="con-mall">{E(p["mall"])}</span> {kind_badge}</div>'
                 f'<div class="con-ptitle">{E(p["title"])}</div>'
                 + (f'<div class="con-price">{price}</div>' if price else "")
             )
@@ -557,7 +563,9 @@ def results(a: dict) -> None:
 
 
 # =====================================================================  진입
-if ss.get("analysis"):
+if ss.get("analysis") and st.query_params.get("v"):
     results(ss.analysis)
 else:
+    if ss.get("analysis") and not st.query_params.get("v"):
+        ss.analysis = None
     landing()

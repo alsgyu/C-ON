@@ -203,6 +203,7 @@ def find_candidates(clue: dict, query: str, settings: Settings, limit: int = 10,
                 query,
                 settings.serper_api_key,
                 extra_query=extra_queries[0] if extra_queries else None,
+                has_exact=bool(clue.get("brand") or clue.get("product_name")),
                 num=12,
             )
         elif provider == "naver":

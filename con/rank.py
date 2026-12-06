@@ -76,7 +76,16 @@ def brand_score(clue: dict, product: dict) -> tuple[float | None, str]:
     brand = clue.get("brand")
     if not brand:
         return None, "단서에 브랜드 없음"
-    hay = " ".join([product["title"], product.get("brand", ""), product.get("maker", ""), product.get("mall", "")])
+    hay = " ".join(
+        [
+            product["title"],
+            product.get("brand", ""),
+            product.get("maker", ""),
+            product.get("mall", ""),
+            product.get("domain", ""),
+            product.get("search_context", ""),
+        ]
+    )
     if any(contains_term(hay, a) for a in brand_aliases(brand)):
         return 1.0, f"'{brand}' 일치"
     return 0.0, f"'{brand}' 미확인"
@@ -134,6 +143,15 @@ def score(
     used = {n: v for n, (v, _) in parts.items() if v is not None}
     total_w = sum(WEIGHTS[n] for n in used)
     total = sum(WEIGHTS[n] * v for n, v in used.items()) / total_w if total_w else 0.0
+    # 영상에 브랜드·제품명 단서가 있고 실제로 일치하면 동일 제품으로 우선 배치
+    has_specific = bool(clue.get("brand") or clue.get("product_name"))
+    from_exact = product.get("from_exact", True)
+    is_exact = has_specific and (
+        (b == 1.0 and t >= 0.45)
+        or (bool(clue.get("product_name")) and from_exact and t >= 0.65 and (b is None or b == 1.0))
+    )
+    if is_exact:
+        total = min(1.0, total + 0.12)
     badges = []
     if b == 1.0:
         badges.append("브랜드 일치")
@@ -145,6 +163,7 @@ def score(
         badges.append("장면과 비슷한 모양")
     return {
         "score": round(total, 4),
+        "match_kind": "exact" if is_exact else "similar",
         "breakdown": [
             {"signal": n, "label": SIGNAL_LABEL[n], "value": (None if v is None else round(v, 3)), "why": why}
             for n, (v, why) in parts.items()

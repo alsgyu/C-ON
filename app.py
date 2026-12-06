@@ -19,7 +19,7 @@ services.start_vision_warmup()
 state.init()
 ui.inject_css()
 st.logo(str(ROOT / "assets/logo.svg"), size="medium")
-state.sync_storage()
+go_home = state.sync_storage()
 
 pages = [
     st.Page("views/find.py", title="검색", icon=":material/search:", default=True, url_path="find"),
@@ -33,4 +33,6 @@ pages = [
     st.Page("views/about.py", title="정보", icon=":material/info:", url_path="about"),
 ]
 page = st.navigation(pages, position="top")
+if go_home and page.url_path != "find":
+    st.switch_page("views/find.py")
 page.run()

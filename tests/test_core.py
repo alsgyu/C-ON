@@ -258,3 +258,22 @@ def test_won_hides_zero_price():
     assert won(12900) == "12,900원"
     assert won("0") == ""
     assert won(None) == ""
+
+
+def test_rank_identifies_exact_product_via_search_context_and_prioritizes():
+    clue = {"brand": "하오칸", "product_name": "미니멀 V넥 크롭 가디건", "category": "가디건", "colors": ["아이보리"], "label": "미니멀 V넥 크롭 가디건"}
+    exact = {
+        "id": "serper:1", "title": "미니멀 V넥 크롭 가디건 (winter ver.)", "link": "https://www.hiver.co.kr/products/1",
+        "image": "", "price": 66900, "mall": "하이버", "brand": "", "maker": "", "category_path": "",
+        "domain": "hiver.co.kr", "from_exact": True, "search_context": "하오칸 미니멀 V넥 크롭 가디건 hiver.co.kr",
+    }
+    similar = {
+        "id": "serper:2", "title": "남성 아이보리 브이넥 크롭 니트 가디건", "link": "https://www.musinsa.com/products/2",
+        "image": "", "price": 49000, "mall": "무신사", "brand": "타브랜드", "maker": "", "category_path": "",
+        "domain": "musinsa.com", "from_exact": False, "search_context": "무신사 아이보리 가디건 musinsa.com",
+    }
+    r_exact = rank.score(clue, "하오칸 미니멀 v넥 크롭 가디건", exact)
+    r_sim = rank.score(clue, "하오칸 미니멀 v넥 크롭 가디건", similar)
+    assert r_exact["match_kind"] == "exact"
+    assert r_sim["match_kind"] == "similar"
+    assert r_exact["score"] > r_sim["score"]

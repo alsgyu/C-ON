@@ -62,6 +62,7 @@ def _inspect_organic(item: dict) -> dict | None:
     url = str(item.get("link") or "").strip()
     raw_title = str(item.get("title") or "").strip()
     snippet = str(item.get("snippet") or "").strip()
+    from_exact = bool(item.get("_from_exact", True))
     if not url or not raw_title:
         return None
     if _is_non_shop_host(url) or NON_PRODUCT_PATH_RE.search(url):
@@ -89,7 +90,8 @@ def _inspect_organic(item: dict) -> dict | None:
         if m:
             price = _to_int(m.group(1))
 
-    mall = verify.mall_label(final) or verify.host_of(final)
+    domain = verify.host_of(final)
+    mall = verify.mall_label(final) or domain
     link_status = "ok" if status and status < 400 else "unknown"
     pid = hashlib.sha1(final.split("?")[0].encode("utf-8", errors="ignore")).hexdigest()[:12]
     return {
@@ -105,26 +107,35 @@ def _inspect_organic(item: dict) -> dict | None:
         "source": "멀티 쇼핑몰 검색",
         "link_status": link_status,
         "trust": trust,
-        "domain": verify.host_of(final),
+        "domain": domain,
+        "from_exact": from_exact,
+        "search_context": f"{raw_title} {snippet} {domain}",
     }
 
 
-def search(query: str, api_key: str, *, extra_query: str | None = None, num: int = 12) -> list[dict]:
+def search(
+    query: str,
+    api_key: str,
+    *,
+    extra_query: str | None = None,
+    has_exact: bool = False,
+    num: int = 12,
+) -> list[dict]:
     """여러 국내 쇼핑몰의 실제 상품 페이지를 검색하고 메타(이미지·가격·접속 상태)를 검증한다."""
-    queries = [query]
+    query_plan: list[tuple[str, bool]] = [(query, True)]
     if extra_query and extra_query != query:
-        queries.append(f"{extra_query} 구매")
-    else:
-        queries.append(f"{query} 구매")
+        query_plan.append((f"{extra_query} 구매", False))
+    elif not has_exact:
+        query_plan.append((f"{query} 구매", True))
 
     raw_items: list[dict] = []
     seen_link: set[str] = set()
-    for q in queries[:2]:
+    for q, is_exact in query_plan[:2]:
         for it in _search_organic(q, api_key, num=num):
             link = str(it.get("link") or "").split("?")[0]
             if link and link not in seen_link:
                 seen_link.add(link)
-                raw_items.append(it)
+                raw_items.append({**it, "_from_exact": is_exact})
 
     if not raw_items:
         return []

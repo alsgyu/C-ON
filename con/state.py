@@ -27,6 +27,30 @@ export default function (component) {
       return [];
     }
   };
+
+  window.__conTriggerHome = () => setStateValue("nav_home", Date.now());
+  if (!window.__conNavBound) {
+    window.__conNavBound = true;
+    document.addEventListener("click", (e) => {
+      const target = e.target && e.target.closest ? e.target.closest('[data-testid="stLogo"], [data-testid="stSidebarLogo"]') : null;
+      if (target) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (window.location.search.includes("v=")) {
+          const clean = window.location.pathname + window.location.hash;
+          window.history.pushState({}, "", clean);
+        }
+        window.__conTriggerHome && window.__conTriggerHome();
+      }
+    }, true);
+
+    window.addEventListener("popstate", () => {
+      if (!window.location.search.includes("v=")) {
+        window.__conTriggerHome && window.__conTriggerHome();
+      }
+    });
+  }
+
   if (data.mode === "load") {
     if (window.__conLoadedFor !== data.nonce) {
       window.__conLoadedFor = data.nonce;
@@ -65,6 +89,7 @@ def init() -> None:
     ss.setdefault("storage_failed", False)
     ss.setdefault("ai_calls", 0)
     ss.setdefault("analysis", None)
+    ss.setdefault("last_nav_home", 0)
 
 
 def _merge(primary: list[dict], extra: list[dict]) -> list[dict]:
@@ -72,35 +97,60 @@ def _merge(primary: list[dict], extra: list[dict]) -> list[dict]:
     return primary + [x for x in extra if x.get("id") not in ids]
 
 
-def sync_storage() -> None:
-    """페이지마다 한 번 호출. 첫 실행 때 브라우저 저장소를 읽고, 변경이 있으면 기록한다."""
+def sync_storage() -> bool:
+    """페이지마다 한 번 호출. 저장소를 동기화하고 로고 클릭/뒤로가기 홈 이동 신호를 돌려준다."""
     ss = st.session_state
+    go_home = False
     with st.container(key="con_bridge"):
         if not ss.storage_loaded:
-            res = _bridge(key="con_storage", data={"mode": "load", "nonce": ss.sid}, on_snapshot_change=_noop, on_ack_change=_noop)
+            res = _bridge(
+                key="con_storage",
+                data={"mode": "load", "nonce": ss.sid},
+                on_snapshot_change=_noop,
+                on_ack_change=_noop,
+                on_nav_home_change=_noop,
+            )
             snap = res.get("snapshot") if res else None
             if isinstance(snap, dict):
                 ss.library = _merge(list(ss.library), snap.get("library") or [])[:LIBRARY_LIMIT]
                 ss.history = _merge(list(ss.history), snap.get("history") or [])[:HISTORY_LIMIT]
                 ss.storage_loaded = True
-                if ss.storage_rev:  # 불러오기 전에 생긴 변경이 있으면 바로 저장
+                if ss.storage_rev:
                     ss.storage_rev += 1
-            return
-        res = None
-        if ss.storage_rev != ss.storage_saved_rev:
+        elif ss.storage_rev != ss.storage_saved_rev:
             res = _bridge(
                 key="con_storage",
                 data={"mode": "save", "nonce": ss.sid, "rev": ss.storage_rev, "library": ss.library, "history": ss.history},
                 on_snapshot_change=_noop,
                 on_ack_change=_noop,
+                on_nav_home_change=_noop,
             )
         else:
-            res = _bridge(key="con_storage", data={"mode": "idle", "nonce": ss.sid}, on_snapshot_change=_noop, on_ack_change=_noop)
-        ack = res.get("ack") if res else None
-        if ack == -1:
-            ss.storage_failed = True
-        elif isinstance(ack, int) and ack == ss.storage_rev:
-            ss.storage_saved_rev = ack
+            res = _bridge(
+                key="con_storage",
+                data={"mode": "idle", "nonce": ss.sid},
+                on_snapshot_change=_noop,
+                on_ack_change=_noop,
+                on_nav_home_change=_noop,
+            )
+
+        if res:
+            ack = res.get("ack")
+            if ack == -1:
+                ss.storage_failed = True
+            elif isinstance(ack, int) and ack == ss.storage_rev:
+                ss.storage_saved_rev = ack
+            nav = res.get("nav_home")
+            if isinstance(nav, (int, float)) and nav > ss.last_nav_home:
+                ss.last_nav_home = nav
+                ss.analysis = None
+                ss.pop("pending_url", None)
+                try:
+                    st.query_params.clear()
+                except Exception:
+                    pass
+                go_home = True
+    return go_home
 
 
 def touch() -> None:
