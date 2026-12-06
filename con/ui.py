@@ -69,23 +69,150 @@ h1, h2, h3 { letter-spacing: -0.025em; }
 }
 .st-key-con_bridge { display: none !important; }
 
-/* 랜딩 */
+/* 랜딩 히어로 */
 .con-hero {
   text-align: left;
-  padding: 2.2rem 0 1.2rem;
+  padding: .6rem 0 1.2rem;
 }
 .con-hero h1 {
-  font-size: 2rem;
-  line-height: 1.25;
+  font-size: 2.35rem;
+  line-height: 1.2;
   font-weight: 800;
   color: var(--con-ink);
   margin: 0;
   padding: 0;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.035em;
 }
-@media (max-width: 640px) {
-  .con-hero { padding: 1.2rem 0 .8rem; }
-  .con-hero h1 { font-size: 1.55rem; }
+.con-search-box {
+  border: 1.5px solid var(--con-ink);
+  border-radius: 6px;
+  padding: 1rem 1.1rem .9rem;
+  background: #FFFFFF;
+}
+.st-key-search_box {
+  border: 1.5px solid var(--con-ink);
+  border-radius: 6px;
+  padding: .95rem 1.05rem .85rem;
+  background: #FFFFFF;
+}
+
+/* 히어로 우측 에디토리얼 콜라주 */
+.con-collage {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: .75rem;
+  align-items: start;
+}
+.con-collage-card {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--con-soft);
+  aspect-ratio: 3 / 4;
+}
+.con-collage-card.offset {
+  margin-top: 1.5rem;
+}
+.con-collage-card img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 18%;
+  display: block;
+}
+.con-collage-tag {
+  position: absolute;
+  left: .6rem;
+  bottom: .6rem;
+  background: rgba(17, 17, 17, 0.82);
+  color: #FFFFFF;
+  font-size: .72rem;
+  font-weight: 700;
+  padding: .22rem .5rem;
+  border-radius: 2px;
+  letter-spacing: .04em;
+}
+
+/* 쇼핑몰 워드마크 바 */
+.con-mallbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: .8rem 1.4rem;
+  padding: 1.05rem .4rem;
+  margin: 1.6rem 0 1.4rem;
+  border-top: 1px solid var(--con-line);
+  border-bottom: 1px solid var(--con-line);
+}
+.con-mallbar span {
+  font-size: .78rem;
+  font-weight: 700;
+  letter-spacing: .12em;
+  color: #767676;
+}
+
+/* 룩북 카드 (무신사 스냅 / 29CM 룩북 스타일) */
+.con-look {
+  position: relative;
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--con-soft);
+  aspect-ratio: 3 / 4;
+  margin-bottom: .5rem;
+}
+.con-look img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 20%;
+  display: block;
+  transition: transform .25s ease;
+}
+.con-look:hover img {
+  transform: scale(1.03);
+}
+.con-look-cat {
+  position: absolute;
+  top: .55rem;
+  left: .55rem;
+  background: rgba(17, 17, 17, 0.84);
+  color: #FFFFFF;
+  font-size: .7rem;
+  font-weight: 600;
+  padding: .2rem .48rem;
+  border-radius: 2px;
+}
+.con-look-title {
+  font-weight: 700;
+  font-size: .92rem;
+  color: var(--con-ink);
+  margin: 0 0 .45rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 최근 저장 상품 카드 */
+.con-saved-thumb {
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--con-soft);
+  aspect-ratio: 1 / 1;
+  margin-bottom: .45rem;
+}
+.con-saved-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+@media (max-width: 760px) {
+  .con-hero { padding: .4rem 0 .8rem; }
+  .con-hero h1 { font-size: 1.7rem; }
+  .con-collage { display: none; }
+  .con-mallbar { justify-content: flex-start; }
 }
 
 /* 섹션 제목 */

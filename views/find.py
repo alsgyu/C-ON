@@ -16,10 +16,33 @@ E = ui.E
 ss = st.session_state
 S = services.settings()
 
-EXAMPLES = [
-    ("남성 가디건 코디", "https://www.youtube.com/shorts/Gx4xZ8arB_o"),
-    ("립 틴트 추천", "https://www.youtube.com/watch?v=qmWAIDv9__8"),
+LOOKBOOKS = [
+    {
+        "tag": "남성 코디",
+        "title": "브이넥 가디건 4가지 룩",
+        "url": "https://www.youtube.com/shorts/Gx4xZ8arB_o",
+        "thumb": "https://i.ytimg.com/vi/Gx4xZ8arB_o/maxresdefault.jpg",
+    },
+    {
+        "tag": "여성 코디",
+        "title": "겨울 데일리 아우터 3가지",
+        "url": "https://www.youtube.com/shorts/1jP1EAq0DIQ",
+        "thumb": "https://i.ytimg.com/vi/1jP1EAq0DIQ/oardefault.jpg",
+    },
+    {
+        "tag": "아우터",
+        "title": "필드 워크 자켓 스타일링",
+        "url": "https://www.youtube.com/shorts/ksFh4pWdhOg",
+        "thumb": "https://i.ytimg.com/vi/ksFh4pWdhOg/oardefault.jpg",
+    },
+    {
+        "tag": "데일리룩",
+        "title": "꾸안꾸 셔츠 룩북",
+        "url": "https://www.youtube.com/shorts/klM979ID5us",
+        "thumb": "https://i.ytimg.com/vi/klM979ID5us/oardefault.jpg",
+    },
 ]
+MALL_STRIP = ["MUSINSA", "29CM", "W CONCEPT", "KREAM", "SSF SHOP", "HIVER", "OLIVE YOUNG", "COUPANG"]
 SORT_SCORE, SORT_IMAGE, SORT_PRICE = "추천순", "유사도순", "낮은 가격순"
 
 
@@ -192,27 +215,23 @@ def _unsave(pid: str) -> None:
 
 # =====================================================================  랜딩
 def landing() -> None:
-    _, mid, _ = st.columns([1.2, 5.6, 1.2])
-    with mid:
-        st.html('<div class="con-hero"><h1>영상 속 옷 찾기</h1></div>')
-        with st.form("analyze", border=False, enter_to_submit=True):
-            c1, c2 = st.columns([4.8, 1.2], vertical_alignment="bottom")
-            url = c1.text_input(
-                "유튜브 링크",
-                placeholder="유튜브 링크 붙여넣기",
-                label_visibility="collapsed",
-            )
-            go = c2.form_submit_button("검색", type="primary", width="stretch")
+    hero_l, hero_r = st.columns([1.45, 1], gap="large", vertical_alignment="center")
+    with hero_l:
+        st.html('<div class="con-hero"><h1>영상 속 그 옷,<br>링크 하나로 찾기</h1></div>')
+        with st.container(key="search_box"):
+            with st.form("analyze", border=False, enter_to_submit=True):
+                c1, c2 = st.columns([4.4, 1.3], vertical_alignment="bottom")
+                url = c1.text_input(
+                    "유튜브 링크",
+                    placeholder="유튜브 링크 붙여넣기",
+                    label_visibility="collapsed",
+                )
+                go = c2.form_submit_button("검색", type="primary", width="stretch")
 
-            st.space("small")
-            f1, f2 = st.columns([1, 1], gap="medium")
-            up = f1.file_uploader("이미지 넣기", type=["png", "jpg", "jpeg", "webp"])
-            memo = f2.text_input("메모", placeholder="예: 빨간 가디건")
-
-        st.space("small")
-        ex_cols = st.columns(len(EXAMPLES), gap="small")
-        for col, (label, url_ex) in zip(ex_cols, EXAMPLES):
-            col.button(label, key=f"ex_{url_ex}", on_click=_start_example, args=(url_ex,), width="stretch")
+                st.space("small")
+                f1, f2 = st.columns([1.15, 1], gap="medium")
+                up = f1.file_uploader("이미지 넣기", type=["png", "jpg", "jpeg", "webp"])
+                memo = f2.text_input("메모", placeholder="예: 빨간 가디건")
 
         pending = ss.pop("pending_url", None)
         if go and url.strip():
@@ -221,6 +240,63 @@ def landing() -> None:
             st.warning("유튜브 링크를 입력해 주세요.")
         elif pending:
             run_analysis(pending, None, "")
+
+    with hero_r:
+        st.html(
+            '<div class="con-collage">'
+            f'<div class="con-collage-card"><img src="{E(LOOKBOOKS[1]["thumb"])}" alt="">'
+            '<div class="con-collage-tag">LOOK 01</div></div>'
+            f'<div class="con-collage-card offset"><img src="{E(LOOKBOOKS[2]["thumb"])}" alt="">'
+            '<div class="con-collage-tag">LOOK 02</div></div>'
+            "</div>"
+        )
+
+    st.html(
+        '<div class="con-mallbar">'
+        + "".join(f"<span>{E(m)}</span>" for m in MALL_STRIP)
+        + "</div>"
+    )
+
+    ui.section("인기 룩북", f"{len(LOOKBOOKS)} LOOKS")
+    cols = st.columns(len(LOOKBOOKS), gap="medium")
+    for col, lb in zip(cols, LOOKBOOKS):
+        with col:
+            st.html(
+                f'<div class="con-look">'
+                f'<img src="{E(lb["thumb"])}" alt="{E(lb["title"])}">'
+                f'<div class="con-look-cat">{E(lb["tag"])}</div>'
+                f"</div>"
+                f'<div class="con-look-title">{E(lb["title"])}</div>'
+            )
+            st.button(
+                "이 옷 찾기",
+                key=f"lb_{lb['url']}",
+                on_click=_start_example,
+                args=(lb["url"],),
+                width="stretch",
+            )
+
+    if ss.library:
+        st.space("medium")
+        ui.section("최근 저장한 상품", f"{len(ss.library)}개")
+        saved_cols = st.columns(4, gap="medium")
+        for col, item in zip(saved_cols, ss.library[:4]):
+            p = item["product"]
+            price = ui.won(p.get("price"))
+            img = p.get("image") or item.get("capture") or ""
+            with col:
+                thumb = (
+                    f'<div class="con-saved-thumb"><img src="{E(img)}" alt=""></div>'
+                    if img
+                    else '<div class="con-noimg" style="margin-bottom:.45rem">이미지 없음</div>'
+                )
+                st.html(
+                    thumb
+                    + f'<div class="con-mall">{E(p.get("mall", ""))}</div>'
+                    + f'<div class="con-ptitle">{E(p["title"])}</div>'
+                    + (f'<div class="con-price">{price}</div>' if price else "")
+                )
+                st.link_button("구매하기", p["link"], width="stretch")
 
 
 # =====================================================================  결과
