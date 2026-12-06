@@ -78,7 +78,7 @@ def _via_data_api(video_id: str, key: str) -> dict:
     r.raise_for_status()
     items = r.json().get("items") or []
     if not items:
-        raise LookupError("영상을 찾을 수 없어요 (비공개·삭제 영상일 수 있어요).")
+        raise LookupError("영상을 찾을 수 없습니다. 비공개 또는 삭제된 영상일 수 있습니다.")
     sn, cd = items[0]["snippet"], items[0].get("contentDetails", {})
     info = {
         "title": sn.get("title", ""),
@@ -178,7 +178,7 @@ def _via_oembed(video_id: str) -> dict:
         timeout=TIMEOUT,
     )
     if r.status_code in (401, 403, 404):
-        raise LookupError("영상을 찾을 수 없어요. 비공개·삭제되었거나 퍼가기가 막힌 영상일 수 있어요.")
+        raise LookupError("영상을 찾을 수 없습니다. 비공개 또는 삭제된 영상일 수 있습니다.")
     r.raise_for_status()
     d = r.json()
     return {

@@ -133,16 +133,16 @@ def extract_clues(
     n_frames = len(extra_b64) + (1 if image_bytes else 0)
     if used == "gemini" and watched_video:
         mode = "video"
-        label = f"Gemini · 영상 전체 분석 ({settings.gemini_model})"
+        label = f"Gemini 영상 전체 분석 ({settings.gemini_model})"
     elif used in ("claude", "gemini") and extra_b64:
         mode = "multi_frame"
-        base = f"Claude · {settings.claude_model}" if used == "claude" else f"Gemini · {settings.gemini_model}"
-        label = f"{base} · 다중 장면 {n_frames}컷"
+        base = f"Claude {settings.claude_model}" if used == "claude" else f"Gemini {settings.gemini_model}"
+        label = f"{base} 다중 장면 {n_frames}컷"
     else:
         mode = "single_frame" if used != "rules" else "rules"
         label = {
-            "claude": f"Claude · {settings.claude_model}",
-            "gemini": f"Gemini · {settings.gemini_model}",
+            "claude": f"Claude {settings.claude_model}",
+            "gemini": f"Gemini {settings.gemini_model}",
             "rules": "규칙 기반 추출",
         }[used]
     return {
