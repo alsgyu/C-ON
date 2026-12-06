@@ -31,9 +31,12 @@ export default function (component) {
   window.__conTriggerHome = () => setStateValue("nav_home", Date.now());
   if (!window.__conNavBound) {
     window.__conNavBound = true;
+    const LOGO_SEL = '[data-testid="stHeaderLogo"], [data-testid="stLogo"], [data-testid="stLogoLink"], [data-testid="stSidebarLogo"]';
     document.addEventListener("click", (e) => {
-      const target = e.target && e.target.closest ? e.target.closest('[data-testid="stLogo"], [data-testid="stSidebarLogo"]') : null;
-      if (target) {
+      const path = e.composedPath ? e.composedPath() : [e.target];
+      const hit = path.some((el) => el && el.matches && el.matches(LOGO_SEL))
+        || (e.target && e.target.closest && e.target.closest(LOGO_SEL));
+      if (hit) {
         e.preventDefault();
         e.stopPropagation();
         if (window.location.search.includes("v=")) {
