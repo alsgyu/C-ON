@@ -16,7 +16,7 @@
 1. https://share.streamlit.io 에 GitHub 계정으로 로그인
 2. **Create app** → **Deploy a public app from GitHub**
 3. 설정 입력:
-   - Repository: `alsgyu/C-ON_see-origin-now`
+   - Repository: `alsgyu/C-ON`
    - Branch: `main`
    - Main file path: `app.py`
    - App URL: `c-on-finder`

@@ -3,7 +3,7 @@
 > 유튜브 쇼츠 링크 하나로 영상 속 옷의 **원본 출처(See-Origin)** 와 **여러 쇼핑몰 판매처(Now)** 를 찾아 비교하고 저장하는 AI 웹서비스
 
 - **배포 주소**: https://c-on-finder.streamlit.app/
-- **GitHub**: https://github.com/alsgyu/C-ON_see-origin-now
+- **GitHub**: https://github.com/alsgyu/C-ON
 - **강좌**: 인하대학교 [인공지능창의설계 26-2] 김병형 교수님 강좌
 - **지원 플랫폼**: YouTube Shorts, YouTube 일반 영상 *(Instagram Reels, TikTok, 개인 영상 준비중)*
 - **접근 조건**: 로그인 불필요 (보관함과 검색 기록은 사용자 브라우저에만 비공개 저장)
@@ -133,8 +133,8 @@
 ## 7. 로컬 실행 및 제출 문서
 
 ```bash
-git clone https://github.com/alsgyu/C-ON_see-origin-now.git
-cd C-ON_see-origin-now
+git clone https://github.com/alsgyu/C-ON.git
+cd C-ON
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 cp .streamlit/secrets.toml.example .streamlit/secrets.toml  # GEMINI / YOUTUBE / SERPER 키 입력

@@ -3,7 +3,7 @@
 - **서비스명**: C-ON (See-Origin & Now)
 - **과목 / 담당 교수**: 인공지능창의설계 26-2 / 인하대학교 인공지능공학과 김병형 교수님
 - **배포 주소**: https://c-on-finder.streamlit.app/
-- **코드 저장소**: https://github.com/alsgyu/C-ON_see-origin-now
+- **코드 저장소**: https://github.com/alsgyu/C-ON
 
 ---
 
@@ -160,5 +160,5 @@ flowchart LR
 
 ### 6.3 제출물 일치 확인
 - **배포 앱**: https://c-on-finder.streamlit.app/ (GitHub `main` 최종 커밋과 동일 버전)
-- **코드 및 실행 안내**: https://github.com/alsgyu/C-ON_see-origin-now (`README.md`, `docs/DEPLOY.md`, `pytest` 62개 통과)
+- **코드 및 실행 안내**: https://github.com/alsgyu/C-ON (`README.md`, `docs/DEPLOY.md`, `pytest` 62개 통과)
 - **화면 및 보고서 명칭 일치**: 상단 메뉴(`검색`, `보관함`, `기록`, `정보`), 결과 영역(`찾은 제품`, `원본 링크`, `판매처`), 카드 태그(`동일 제품`, `비슷한 상품`)를 앱, 코드, README, 보고서, 시연 대본에 동일하게 통일했습니다.
