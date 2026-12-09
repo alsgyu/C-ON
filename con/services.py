@@ -184,14 +184,15 @@ def _rules_only(s: Settings) -> Settings:
 
 
 @st.cache_data(ttl=600, show_spinner=False, max_entries=300)
-def _search_cached(query: str, clue_key: str, ref_key: str, _clue: dict, _ref_emb) -> dict:
-    return pipeline.find_candidates(_clue, query, settings(), ref_emb=_ref_emb)
+def _search_cached(query: str, clue_key: str, ref_key: str, img_key: str, _clue: dict, _ref_emb, _ref_image: bytes | None) -> dict:
+    return pipeline.find_candidates(_clue, query, settings(), ref_emb=_ref_emb, ref_image=_ref_image)
 
 
-def search(clue: dict, query: str, ref_emb=None) -> dict:
-    """ref_emb: 장면 속 해당 아이템의 이미지 임베딩 (있으면 상품 이미지와 모양까지 비교)."""
+def search(clue: dict, query: str, ref_emb=None, ref_image: bytes | None = None) -> dict:
+    """ref_emb: 장면 아이템 임베딩, ref_image: 2단계 멀티모달 시각 비교용 장면 이미지."""
     clue_key = "|".join(
         [clue.get("brand", ""), clue.get("category", ""), ",".join(clue.get("colors", [])), clue.get("product_name", "")]
     )
     ref_key = digest(ref_emb.tobytes()) if ref_emb is not None else ""
-    return _search_cached(query, clue_key, ref_key, clue, ref_emb)
+    img_key = digest(ref_image) if ref_image else ""
+    return _search_cached(query, clue_key, ref_key, img_key, clue, ref_emb, ref_image)

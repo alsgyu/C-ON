@@ -101,7 +101,7 @@ def load_settings() -> Settings:
         claude_model=secret("CLAUDE_MODEL", "claude-opus-5-5") or "claude-opus-5-5",
         claude_effort=secret("CLAUDE_EFFORT", "low") or "low",
         gemini_api_key=secret("GEMINI_API_KEY"),
-        gemini_model=secret("GEMINI_MODEL", "gemini-flash-latest") or "gemini-flash-latest",
+        gemini_model=secret("GEMINI_MODEL", "gemini-3.5-flash-lite") or "gemini-3.5-flash-lite",
         llm_provider=(secret("LLM_PROVIDER", "auto") or "auto").lower(),
         naver_client_id=secret("NAVER_CLIENT_ID"),
         naver_client_secret=secret("NAVER_CLIENT_SECRET"),

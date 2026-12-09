@@ -9,7 +9,7 @@ from __future__ import annotations
 import time
 from concurrent.futures import ThreadPoolExecutor
 
-from . import imaging, rank, verify, vision
+from . import imaging, rank, rerank, verify, vision
 from .config import Settings
 from .extract import llm, normalize_clues, rules
 from .lexicon import category_synonyms, find_gender, find_malls, has_profile_link_hint
@@ -93,6 +93,8 @@ def extract_clues(
             and bool(video.get("url"))
             and (video.get("is_short") or dur is None or dur <= 180)
         )
+        # 65초 이하 쇼츠는 초당 2프레임으로 샘플링해 0.5초 스쳐 지나가는 자막·제품 정보 컷까지 포착한다
+        fps = 2.0 if (can_watch and (video.get("is_short") or (dur is not None and dur <= 65))) else None
         try:
             if engine == "claude":
                 raw = llm.extract_with_claude(
@@ -110,6 +112,7 @@ def extract_clues(
                     api_key=settings.gemini_api_key,
                     model=settings.gemini_model,
                     video_url=video["url"] if can_watch else None,
+                    video_fps=fps,
                     extra_images_b64=extra_b64 or None,
                 )
                 watched_video = bool(raw.pop("_watched_video", False))
@@ -174,10 +177,19 @@ def _image_sims(datas: list[bytes | None], ref_emb) -> list[float | None]:
     return [None if e is None else vision.similarity(ref_emb, e) for e in embs]
 
 
-def find_candidates(clue: dict, query: str, settings: Settings, limit: int = 10, ref_emb=None) -> dict:
+def find_candidates(
+    clue: dict,
+    query: str,
+    settings: Settings,
+    limit: int = 10,
+    ref_emb=None,
+    ref_image: bytes | None = None,
+) -> dict:
     """쇼핑 후보 검색·필터·정렬.
 
     ref_emb: 장면에서 찾은 해당 아이템의 이미지 임베딩. 있으면 상품 이미지와의 유사도를 점수에 넣는다.
+    ref_image: 장면 속 대상 의류(또는 장면 전체) 이미지 바이트. 있으면 2단계 Gemini 비전 리랭킹으로
+               실제로 가장 비슷한 대체 상품 순으로 재정렬하고 오답을 걸러낸다.
     """
     t0 = time.perf_counter()
     stats = {"검색 결과": 0, "가격 정보 없음 제외": 0, "품절 표기 제외": 0, "중복 제외": 0, "차단 도메인 제외": 0, "접속 불가 제외": 0}
@@ -197,12 +209,16 @@ def find_candidates(clue: dict, query: str, settings: Settings, limit: int = 10,
         alt_q = " ".join(x for x in alt_parts if x).strip()
         if alt_q and alt_q != query:
             extra_queries = [alt_q]
+    # 고유 제품명(2단어 이상 또는 영문 모델명/품번)이 브랜드와 함께 있으면 모델명 단독 검색어도 함께 준비
+    pname = (clue.get("product_name") or "").strip()
+    model_q = pname if (clue.get("brand") and pname and len(pname.split()) >= 2 and pname.lower() != query.lower()) else None
     try:
         if provider == "serper":
             items = serper.search(
                 query,
                 settings.serper_api_key,
                 extra_query=extra_queries[0] if extra_queries else None,
+                model_query=model_q,
                 has_exact=bool(clue.get("brand") or clue.get("product_name")),
                 num=12,
             )
@@ -252,11 +268,25 @@ def find_candidates(clue: dict, query: str, settings: Settings, limit: int = 10,
     with ThreadPoolExecutor(max_workers=8) as pool:
         datas = list(pool.map(_fetch, [p["image"] for p in head]))
     sims = _image_sims(datas, ref_emb)
+    img_map = {id(p): d for p, d in zip(head, datas)}
     for p, data, sim in zip(head, datas, sims):
         cols = imaging.dominant_colors(data, drop_background=True) if data else []
         p["image_colors"] = cols
         p.update(rank.score(clue, query, p, cols, sim))
     head.sort(key=lambda p: p["score"], reverse=True)
+
+    # 2-b) 2단계 멀티모달 시각 리랭킹 (장면 이미지와 상위 후보 상품 사진을 Gemini 가 직접 비교)
+    visual_reranked = False
+    if ref_image and settings.gemini_api_key and len(head) >= 2:
+        head_datas = [img_map.get(id(p)) for p in head]
+        head, visual_reranked = rerank.rerank_visual(
+            ref_image,
+            clue,
+            head,
+            head_datas,
+            api_key=settings.gemini_api_key,
+            model=settings.gemini_model,
+        )
 
     # 3) 상위 후보 링크 접속 확인 (HTTP 상태 규칙 — 이미 검증된 후보는 재요청하지 않는다)
     top = head[: max(limit, 6)]
@@ -287,6 +317,7 @@ def find_candidates(clue: dict, query: str, settings: Settings, limit: int = 10,
         "provider": provider,
         "error": None,
         "enabled": True,
-        "image_ranked": any(s is not None for s in sims),
+        "image_ranked": any(s is not None for s in sims) or visual_reranked,
+        "visual_reranked": visual_reranked,
         "latency_ms": int((time.perf_counter() - t0) * 1000),
     }

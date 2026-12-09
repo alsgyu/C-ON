@@ -141,10 +141,16 @@ def score(
     m, m_why = image_score(image_sim)
     parts = {"text": (t, t_why), "brand": (b, b_why), "category": (c, c_why), "color": (k, k_why), "image": (m, m_why)}
     used = {n: v for n, (v, _) in parts.items() if v is not None}
-    total_w = sum(WEIGHTS[n] for n in used)
-    total = sum(WEIGHTS[n] * v for n, v in used.items()) / total_w if total_w else 0.0
-    # 영상에 브랜드·제품명 단서가 있고 실제로 일치하면 동일 제품으로 우선 배치
+    # 브랜드·제품명 단서가 없는 2번 케이스(가장 비슷한 옷 찾기)에서는 이미지 유사도·색상 가중치를 대폭 높인다
     has_specific = bool(clue.get("brand") or clue.get("product_name"))
+    active_w = (
+        {"text": 0.2, "brand": 0.0, "category": 0.15, "color": 0.2, "image": 0.45}
+        if (not has_specific and m is not None)
+        else WEIGHTS
+    )
+    total_w = sum(active_w[n] for n in used)
+    total = sum(active_w[n] * v for n, v in used.items()) / total_w if total_w else 0.0
+    # 영상에 브랜드·제품명 단서가 있고 실제로 일치하면 동일 제품으로 우선 배치
     from_exact = product.get("from_exact", True)
     is_exact = has_specific and (
         (b == 1.0 and t >= 0.45)

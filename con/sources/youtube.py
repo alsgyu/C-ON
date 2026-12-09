@@ -93,7 +93,7 @@ def _via_data_api(video_id: str, key: str) -> dict:
         rc = requests.get(
             f"{base}/commentThreads",
             params={
-                "part": "snippet,replies", "videoId": video_id, "maxResults": 50,
+                "part": "snippet,replies", "videoId": video_id, "maxResults": 100,
                 "order": "relevance", "textFormat": "plainText", "key": key,
             },
             timeout=TIMEOUT,
@@ -230,15 +230,20 @@ def _is_short(video_id: str, url_hint: bool, duration: int | None) -> bool:
         return False
 
 
-def _order_comments(comments: list[dict], limit: int = 40) -> list[dict]:
-    """채널 주인 댓글 → 제품 질문 댓글 → 좋아요 순으로 정리."""
+INFO_COMMENT_RE = re.compile(r"(https?://|정보|상의|하의|아우터|신발|가방|브랜드|품번|무신사|29cm|쿠팡|올리브영|착장|제품)", re.IGNORECASE)
+
+
+def _order_comments(comments: list[dict], limit: int = 60) -> list[dict]:
+    """채널 주인 댓글 → 제품 정보·링크 포함 댓글 → 질문 댓글 → 좋아요 순으로 정리."""
 
     def rank(c: dict) -> tuple:
-        return (not c["is_uploader"], not is_question(c["text"]), -c["likes"])
+        txt = c["text"]
+        has_info = bool(INFO_COMMENT_RE.search(txt)) and not is_question(txt)
+        return (not c["is_uploader"], not has_info, not is_question(txt), -c["likes"])
 
     seen, out = set(), []
     for c in sorted(comments, key=rank):
-        key = c["text"].strip()[:120]
+        key = c["text"].strip()[:160]
         if key and key not in seen:
             seen.add(key)
             out.append(c)

@@ -32,8 +32,8 @@ def _clean_label(text: str) -> str:
     return shorten(text, 60)
 
 
-def collect_links(video: dict, limit: int = 15) -> list[dict]:
-    """설명란 각 줄과 채널 주인 댓글에서 URL 과 그 앞뒤 문맥(라벨)을 모은다."""
+def collect_links(video: dict, limit: int = 25) -> list[dict]:
+    """설명란 각 줄과 댓글(채널 주인 우선, 승인 쇼핑몰 댓글 링크 포함)에서 URL 과 문맥(라벨)을 모은다."""
     found: dict[str, dict] = {}
 
     def add(url: str, context: str, source: str) -> None:
@@ -47,7 +47,7 @@ def collect_links(video: dict, limit: int = 15) -> list[dict]:
             return
         found[url] = {"url": url, "labels": [label] if label else [], "source": source}
 
-    def scan(text: str, source: str) -> None:
+    def scan(text: str, source: str, approved_only: bool = False) -> None:
         context = ""  # 링크만 있는 줄이면 바로 앞의 설명 줄을 라벨로 쓴다 ("1위 제품명 / 링크 : https://…")
         for line in (text or "").splitlines():
             urls = extract_urls(line)
@@ -57,6 +57,8 @@ def collect_links(video: dict, limit: int = 15) -> list[dict]:
                     context = line
                 continue
             for url in urls:
+                if approved_only and verify.classify(url) != "approved":
+                    continue
                 before, _, after = line.partition(url)
                 own = _clean_label(before) or _clean_label(after)
                 if not own or GENERIC_LINK_RE.fullmatch(own):
@@ -68,6 +70,9 @@ def collect_links(video: dict, limit: int = 15) -> list[dict]:
     for c in video.get("comments") or []:
         if c.get("is_uploader"):
             scan(c["text"], "채널 주인 댓글")
+    for c in video.get("comments") or []:
+        if not c.get("is_uploader"):
+            scan(c["text"], "댓글 링크", approved_only=True)
     return list(found.values())
 
 

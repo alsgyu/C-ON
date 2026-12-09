@@ -134,8 +134,9 @@ def test_find_candidates_disabled_without_keys():
 def test_extract_clues_gemini_watches_short_video_and_records_timestamp(monkeypatch, fashion_video, fashion_links):
     seen = {}
 
-    def fake_gemini(context, image_b64, *, api_key, model, video_url=None, extra_images_b64=None):
+    def fake_gemini(context, image_b64, *, api_key, model, video_url=None, video_fps=None, extra_images_b64=None):
         seen["video_url"] = video_url
+        seen["video_fps"] = video_fps
         seen["extra_count"] = len(extra_images_b64 or [])
         return {
             "summary": "쇼츠 속 아이보리 가디건",
@@ -164,6 +165,7 @@ def test_extract_clues_gemini_watches_short_video_and_records_timestamp(monkeypa
         video, fashion_links, "", None, "대표 썸네일", make_settings(gemini_api_key="test"),
     )
     assert seen["video_url"] == "https://www.youtube.com/watch?v=Gx4xZ8arB_o"
+    assert seen["video_fps"] == 2.0
     assert res["engine"] == "gemini"
     assert res["watched_video"] is True
     assert res["analysis_mode"] == "video"
@@ -382,3 +384,114 @@ def test_serper_shopping_parses_krw_and_ranks_multimall(monkeypatch):
     assert res["candidates"][0]["price"] == 59000
     assert res["candidates"][1]["price"] == 49000  # snippet 가격 추출 + 제네릭 [W CONCEPT] 제목 대체
     assert res["candidates"][1]["title"] == "[맨온더분] 브이넥 가디건 아이보리"
+
+
+# ------------------------------------------------------------------ 정확도 고도화 (댓글 전체 보존 · 이미지 보강 · 2단계 시각 리랭킹)
+def test_build_context_preserves_full_uploader_comment_newlines():
+    long_pinned = "\n".join(
+        [
+            "[착장 정보]",
+            "Look 1 상의: 디스이즈네버댓 피그먼트 반팔티",
+            "Look 1 하의: 모드나인 셀비지 스트레이트 데님",
+            "Look 2 상의: 아웃스탠딩 MOT SERIES TEE PIGMENT BEIGE",
+            "Look 3 아우터: " + ("상세설명 " * 60) + "킨치 808 슈즈",
+        ]
+    )
+    video = {
+        "title": "남자 코디",
+        "channel": "취향대로",
+        "description": "하단 설명",
+        "tags": [],
+        "comments": [{"text": long_pinned, "is_uploader": True, "is_reply": False, "likes": 120}],
+    }
+    ctx = llm.build_context(video, [], "", "대표 썸네일")
+    assert "아웃스탠딩 MOT SERIES TEE PIGMENT BEIGE" in ctx
+    assert "킨치 808 슈즈" in ctx  # 200자 이후 내용도 잘리지 않고 보존된다
+    assert "Look 1 상의: 디스이즈네버댓 피그먼트 반팔티\nLook 1 하의:" in ctx  # 줄바꿈 유지
+
+
+def test_serper_fills_gstatic_thumbnail_when_mall_blocks_html(monkeypatch):
+    from con.search import serper
+
+    def fake_post(url, headers=None, json=None, timeout=10):
+        class FakeResp:
+            status_code = 200
+            ok = True
+
+            def json(self):
+                if url.endswith("/images"):
+                    return {
+                        "images": [
+                            {
+                                "link": "https://www.musinsa.com/products/3997977",
+                                "title": "아웃스탠딩 MOT SERIES TEE",
+                                "thumbnailUrl": "https://encrypted-tbn0.gstatic.com/images?q=abc",
+                            }
+                        ]
+                    }
+                return {
+                    "organic": [
+                        {
+                            "title": "아웃스탠딩 MOT SERIES TEE(SOUTH DAKOTA)_PIGMENT BEIGE",
+                            "link": "https://www.musinsa.com/products/3997977",
+                            "snippet": "58,000원",
+                        }
+                    ]
+                }
+
+        return FakeResp()
+
+    monkeypatch.setattr(serper.requests, "post", fake_post)
+    # 클라우드 IP에서 무신사가 403 차단해 body=None 이 돌아오는 상황 시뮬레이션
+    monkeypatch.setattr(serper.verify, "safe_fetch", lambda u, **k: (u, 403, None, ""))
+
+    items = serper.search("아웃스탠딩 MOT SERIES TEE", api_key="key")
+    assert len(items) == 1
+    assert items[0]["mall"] == "무신사"
+    assert items[0]["image"] == "https://encrypted-tbn0.gstatic.com/images?q=abc"
+    assert items[0]["price"] == 58000
+
+
+def test_rerank_visual_reorders_similar_and_rejects_mismatch(monkeypatch):
+    import io
+    from PIL import Image
+    from con import rerank
+
+    def make_jpg(color):
+        buf = io.BytesIO()
+        Image.new("RGB", (80, 80), color).save(buf, "JPEG")
+        return buf.getvalue()
+
+    scene = make_jpg((210, 195, 170))
+    imgs = [make_jpg((20, 20, 20)), make_jpg((205, 190, 165)), make_jpg((220, 40, 40))]
+    cands = [
+        {"id": "1", "mall": "몰A", "title": "아동용 블랙 반팔티", "score": 0.72, "match_kind": "similar"},
+        {"id": "2", "mall": "무신사", "title": "피그먼트 베이지 오버핏 반팔티", "score": 0.65, "match_kind": "similar"},
+        {"id": "3", "mall": "몰C", "title": "레드 카라 반팔티", "score": 0.60, "match_kind": "similar"},
+    ]
+
+    class FakeResp:
+        ok = True
+
+        def json(self):
+            return {
+                "candidates": [
+                    {
+                        "content": {
+                            "parts": [
+                                {
+                                    "text": '{"results":[{"index":1,"visual_score":0.12,"same_item":false,"reject":true,"reason":"아동복 및 색상 불일치"},{"index":2,"visual_score":0.93,"same_item":false,"reject":false,"reason":"베이지 피그먼트 핏 매우 유사"},{"index":3,"visual_score":0.45,"same_item":false,"reject":false,"reason":"색상 다름"}]}'
+                                }
+                            ]
+                        }
+                    }
+                ]
+            }
+
+    monkeypatch.setattr(rerank.requests, "post", lambda *a, **k: FakeResp())
+    out, ok = rerank.rerank_visual(
+        scene, {"label": "베이지 피그먼트 반팔티", "category": "반팔티", "colors": ["베이지"]}, cands, imgs, api_key="key"
+    )
+    assert ok is True
+    assert [c["id"] for c in out] == ["2", "3"]  # 아동복 오답(#1) 탈락, 가장 비슷한 #2가 1위!
+    assert out[0]["visual_rerank"] == 0.93

@@ -74,7 +74,9 @@ def _search(a: dict, sel: int, query: str) -> None:
     clue = a["clues"]["products"][sel]
     t0 = time.perf_counter()
     item = _vision_item(a, clue)
-    res = services.search(clue, query, item["emb"] if item else None)
+    scene_img, _ = _image_for(a)
+    ref_img = item["thumb"] if (item and item.get("thumb")) else scene_img
+    res = services.search(clue, query, item["emb"] if item else None, ref_img)
     a.update(sel=sel, query=query, search=res)
     a["timings"]["search"] = int((time.perf_counter() - t0) * 1000)
     state.update_history(
@@ -493,7 +495,7 @@ def _now_section(a: dict, clue: dict) -> None:
     if sort == SORT_PRICE:
         cands = sorted(cands, key=lambda p: (p["price"] <= 0, p["price"]))
     elif sort == SORT_IMAGE:
-        cands = sorted(cands, key=lambda p: -(p.get("image_sim") or 0))
+        cands = sorted(cands, key=lambda p: -(p.get("visual_rerank") or p.get("image_sim") or 0))
 
     for i, p in enumerate(cands[:3]):
         _candidate(a, i, p)
